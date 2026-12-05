@@ -28,9 +28,6 @@ header{display:flex;align-items:center;gap:14px;padding:12px max(2vw,14px);borde
 #installbtn{border:1px solid var(--acc);background:transparent;color:var(--ink);border-radius:8px;padding:6px 12px;min-height:36px}
 
 
-.desk{padding:12px max(2vw,14px) 4px;display:flex;flex-direction:column;gap:8px}
-.deskrow{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:thin}
-.deskrow b{flex:none;align-self:center;font:700 12px Archivo;color:var(--mut);width:30px}
 .chip{flex:none;border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:8px 14px;min-height:40px;display:flex;align-items:center;gap:6px;white-space:nowrap}
 .chip:hover:not(:disabled){border-color:#3a4150;background:var(--panel2)}
 .chip:disabled{opacity:.35;cursor:default}
@@ -77,6 +74,7 @@ video{width:100%;height:100%;display:block;background:#000}
 .row.broken .n{color:var(--mut);text-decoration:line-through}
 .tag{font-size:10.5px;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--mut);flex:none}
 .tag.ok{color:var(--ok);border-color:#3fb27f55}
+.tag.geo{color:#7fb3ff;border-color:#7fb3ff66}
 .star{color:#ffcc4d;flex:none}
 
 details.more{border-top:1px solid var(--line);padding:10px 12px;font-size:13px}
@@ -107,18 +105,11 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
   <button id="installbtn" hidden>Install app</button>
 </header>
 
-<section class="desk" aria-label="News desk">
-  <div class="deskrow" id="desk-CA"><b>CA</b></div>
-  <div class="deskrow" id="desk-US"><b>US</b></div>
-  <div class="deskrow" id="desk-UK"><b>UK</b></div>
-  <div class="deskrow" id="desk-FR"><b>FR</b></div>
-</section>
-
 <main>
   <div class="stage">
     <div class="screen">
       <video id="v" controls playsinline></video>
-      <div class="idle" id="idle"><div><strong>Pick a news channel</strong>Tap a network above or a channel in the list.</div></div>
+      <div class="idle" id="idle"><div><strong>Pick a channel</strong>Choose one from the list.</div></div>
     </div>
     <div class="now">
       <img id="nlogo" alt="" hidden>
@@ -134,7 +125,7 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
         <button class="btn" id="bcopy">Copy link</button>
       </div>
     </div>
-    <p class="hint">Network buttons try every matching stream until one plays. Every link is tested nightly; anything that still fails on this device is hidden for good. Keys: ↑ ↓ change channel, F fullscreen, M mute.</p>
+    <p class="hint">Every link is tested nightly. Anything that still fails on this device is hidden for good. Geo-blocked channels show the country you’d need a VPN for. Keys: ↑ ↓ change channel, F fullscreen, M mute.</p>
   </div>
 
   <aside class="side">
@@ -151,7 +142,7 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
         <span class="lbl">Show</span>
         <label><input type="checkbox" id="fnews" checked> News only</label>
         <label><input type="checkbox" id="ffav"> Favourites</label>
-        <label><input type="checkbox" id="fbroken" checked> Hide dead links</label>
+        <label><input type="checkbox" id="fgeo"> Geo-blocked (VPN needed)</label>
       </div>
     </div>
     <div id="count"></div>
@@ -176,7 +167,7 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
 <script>
 {
 
-// News desk: networks matched by name across all loaded playlists
+// Well-known news networks (used to flag news channels)
 const DESK = [
   ['CA','CBC News',/\bcbc news\b/i],['CA','CTV News',/\bctv news\b/i],['CA','Global News',/\bglobal news\b/i],
   ['CA','CityNews',/\bcity ?news\b/i],['CA','ICI RDI',/\b(ici )?rdi\b/i],['CA','CPAC',/\bcpac\b/i],['CA','CP24',/\bcp24\b/i],
@@ -205,7 +196,7 @@ const favs = new Set(store.get('favs', []));
 const hidden = new Set(store.get('hidden', []));
 const status = store.get('status', {});        // url -> [1 working | 0 dead, timestamp]
 let custom = store.get('sources', []);
-let state = {c:'ALL', q:'', news:true, fav:false, hideDead:true, en:true, fr:true, other:false};
+let state = {c:'ALL', q:'', news:true, fav:false, geo:false, en:true, fr:true, other:false};
 let current = null, queue = [], hls = null, timer = null, visible = [];
 let started = false, recoveries = 0;
 const httpsPage = location.protocol === 'https:';
@@ -246,10 +237,10 @@ function parse(text, src){
       const country = countryOf(cur.attrs, group, src);
       if (country){
         const res = (cur.name.match(/\((\d{3,4}p)\)/) || [])[1] || '';
-        const clean = cur.name.replace(/\s*\[[^\]]*\]|\s*\(\d{3,4}p\)/g, '').trim() || 'Unnamed';
+        const clean = cur.name.replace(/\s*\[[^\]]*\]|\s*\(\d{3,4}p\)|\s*Ⓖ/g, '').trim() || 'Unnamed';
         out.push({
           name: clean, res, url: line, country, group, iptv: !!src.iptv,
-          logo: cur.attrs['tvg-logo'] || '', restricted: !!cur.restricted,
+          logo: cur.attrs['tvg-logo'] || '', restricted: !!cur.restricted, geo: /Ⓖ|geo-?blocked/i.test(cur.name),
           news: /news|info|actualit/i.test(group) || DESK.some(d => d[2].test(clean)),
           insecure: line.startsWith('http:')
         });
@@ -292,7 +283,7 @@ async function loadAll(){
     if (!r.ok) throw new Error(r.status);
     const data = await r.json();
     add(data.channels.map(c => ({
-      name: c.n, url: c.u, country: c.c, group: c.g || '', logo: c.l || '', res: c.r || '',
+      name: c.n.replace(/\s*Ⓖ/g, '').trim(), url: c.u, country: c.c, group: c.g || '', logo: c.l || '', res: c.r || '',
       lang: c.lang, geo: !!c.geo, iptv: c.lang !== '?', restricted: false, insecure: false,
       news: !!c.news || DESK.some(d => d[2].test(c.n))
     })));
@@ -324,23 +315,7 @@ function rank(ch){ // lower is better
 const usable = c => !hidden.has(c.url) && langOk(c) && !isDead(c.url) && playable(c);
 function matches(re, ctry){ return channels.filter(c => re.test(c.name) && c.country === ctry && !hidden.has(c.url) && langOk(c)); }
 
-function renderDesk(){
-  for (const ctry of ['CA','US','UK','FR']){
-    $('#desk-'+ctry).innerHTML = '<b>'+ctry+'</b>' + DESK.map((d, i) => {
-      if (d[0] !== ctry) return '';
-      const n = matches(d[2], ctry).filter(usable).length;
-      return `<button class="chip${current && d[2].test(current.name) ? ' on' : ''}" data-d="${i}" ${n ? '' : 'disabled'}>${esc(d[1])}<small>${n || ''}</small></button>`;
-    }).join('');
-  }
-}
-
-document.querySelector('.desk').addEventListener('click', e => {
-  const b = e.target.closest('[data-d]'); if (!b) return;
-  const d = DESK[+b.dataset.d];
-  const list = matches(d[2], d[0]).filter(c => !isDead(c.url)).sort((a, b) => rank(a) - rank(b));
-  queue = list.slice(1);
-  play(list[0]);
-});
+function renderDesk(){}
 
 function baseFiltered(){ // everything except the link-status filters
   const q = state.q.toLowerCase();
@@ -351,9 +326,11 @@ function baseFiltered(){ // everything except the link-status filters
     (!state.fav || favs.has(c.url)) &&
     (!q || c.name.toLowerCase().includes(q) || c.group.toLowerCase().includes(q)));
 }
+// Geo-blocked outside Canada = needs a VPN from here. Canadian ones should play at home.
+const needsVpn = c => c.geo && c.country !== 'CA';
 function filtered(){
   return baseFiltered().filter(c => c === current || (
-    (!state.hideDead || (!isDead(c.url) && playable(c)))));
+    !isDead(c.url) && playable(c) && (state.geo || !needsVpn(c))));
 }
 
 function render(){
@@ -365,6 +342,7 @@ function render(){
     const l = langOf(c);
     const tags = [
       isOk(c.url) && '<span class="tag ok" title="Played on this device">✓</span>',
+      needsVpn(c) && `<span class="tag geo" title="Geo-blocked: connect a VPN to this country to watch">${esc(c.country)} VPN</span>`,
       (l === 'en' || l === 'fr') && `<span class="tag">${l.toUpperCase()}</span>`,
       c.res && `<span class="tag">${esc(c.res)}</span>`,
       !playable(c) && '<span class="tag" title="http:// stream — blocked when the app runs over https">http</span>',
@@ -436,6 +414,10 @@ function play(ch){
 function fail(ch, why){
   if (ch !== current) return;
   stop();
+  if (needsVpn(ch)){
+    setStatus(`Geo-blocked — this channel only plays from ${({US:'the US',UK:'the UK',FR:'France'})[ch.country] || ch.country}. Connect a VPN there and try again.`, 'bad');
+    return;
+  }
   setResult(ch.url, false);
   if (queue.length){
     setStatus(`That ${ch.name} stream is down — trying another…`, 'bad');
@@ -503,7 +485,7 @@ const saved = store.get('filters', null);
 if (saved) Object.assign(state, saved, {q:''});
 const bind = (id, key) => { const el = $(id); el.checked = state[key]; el.onchange = () => { state[key] = el.checked; store.set('filters', state); render(); renderDesk(); }; };
 bind('#len','en'); bind('#lfr','fr'); bind('#lot','other');
-bind('#fnews','news'); bind('#ffav','fav'); bind('#fbroken','hideDead');
+bind('#fnews','news'); bind('#ffav','fav'); bind('#fgeo','geo');
 for (const x of $('#ctry').children) x.classList.toggle('on', x.dataset.c === state.c);
 $('#ctry').addEventListener('click', e => {
   const b = e.target.closest('[data-c]'); if (!b) return;

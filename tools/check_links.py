@@ -76,7 +76,8 @@ def parse(text, src, channels, langs):
             attrs = {k.lower(): v for k, v in re.findall(r'([\w-]+)="([^"]*)"', line)}
             lq = line.rfind('"')
             name = line[line.find(",", lq if lq > 0 else 0) + 1:].strip()
-            cur = {"attrs": attrs, "name": name, "restricted": False}
+            cur = {"attrs": attrs, "name": name, "restricted": False,
+                   "geo": bool(re.search(r"Ⓖ|geo-?blocked", name, re.I))}
         elif line.startswith("#EXTVLCOPT") or line.startswith("#KODIPROP"):
             if cur: cur["restricted"] = True
         elif not line.startswith("#") and cur:
@@ -87,16 +88,17 @@ def parse(text, src, channels, langs):
             country = country_of(cur["attrs"], group, src)
             if country and url.startswith("https://") and not cur["restricted"]:
                 res = re.search(r"\((\d{3,4}p)\)", cur["name"])
-                clean = re.sub(r"\s*\[[^\]]*\]|\s*\(\d{3,4}p\)", "", cur["name"]).strip() or "Unnamed"
+                clean = re.sub(r"\s*\[[^\]]*\]|\s*\(\d{3,4}p\)|\s*Ⓖ", "", cur["name"]).strip() or "Unnamed"
                 ch = channels.get(url)
                 if ch:
+                    ch["geo"] = ch["geo"] or cur["geo"]
                     ch["iptv"] = ch["iptv"] or bool(src.get("iptv"))
                     ch["logo"] = ch["logo"] or cur["attrs"].get("tvg-logo", "")
                 else:
                     channels[url] = {
                         "name": clean, "url": url, "country": country, "group": group,
                         "logo": cur["attrs"].get("tvg-logo", ""), "res": res.group(1) if res else "",
-                        "iptv": bool(src.get("iptv")),
+                        "iptv": bool(src.get("iptv")), "geo": cur["geo"],
                     }
             cur = None
 
@@ -155,6 +157,8 @@ def main():
     out = []
     counts = {"ok": 0, "geo": 0, "dead": 0}
     for ch, r in zip(items, results):
+        if r == "dead" and ch["geo"]:
+            r = "geo"   # labelled geo-blocked by iptv-org; refusing a US server is expected
         counts[r] += 1
         if r == "dead":
             continue
@@ -164,7 +168,7 @@ def main():
             "n": ch["name"], "u": ch["url"], "c": ch["country"], "g": ch["group"],
             "l": ch["logo"], "r": ch["res"], "lang": lang,
             "news": bool(re.search(r"news|info|actualit", ch["group"], re.I) or NEWS_RE.search(ch["name"])),
-            **({"geo": 1} if r == "geo" else {}),
+            **({"geo": 1} if (r == "geo" or ch["geo"]) else {}),
         })
     out.sort(key=lambda c: c["n"].lower())
     print(counts)
