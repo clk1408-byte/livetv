@@ -604,7 +604,7 @@ $('#unhide').onclick = () => { hidden.clear(); store.set('hidden', []); render()
 function renderSources(srcs){
   $('#minetab').hidden = !srcs.length;
   if (!srcs.length) { $('#srclist').innerHTML = '<li>No extra playlists added.</li>'; return; }
-  $('#srclist').innerHTML = srcs.map(s => `<li><span>${s.ok ? `✓ ${s.n} channels ·` : '✗ could not load ·'} ${esc(s.label)}</span>${s.custom ? `<button class="x" data-rm="${esc(s.url)}" title="Remove">remove</button>` : ''}</li>`).join('');
+  $('#srclist').innerHTML = srcs.map(s => `<li><span>${s.ok ? (s.n ? `✓ ${s.n} channels ·` : '⚠ loaded, but the playlist is empty ·') : '✗ could not load ·'} ${esc(s.label)}</span>${s.custom ? `<button class="x" data-rm="${esc(s.url)}" title="Remove">remove</button>` : ''}</li>`).join('');
 }
 $('#srclist').addEventListener('click', e => {
   const b = e.target.closest('[data-rm]'); if (!b) return;
@@ -612,7 +612,8 @@ $('#srclist').addEventListener('click', e => {
 });
 $('#addsrc').addEventListener('submit', e => {
   e.preventDefault();
-  const u = $('#srcurl').value.trim(); if (!u || custom.includes(u)) return;
+  const u = $('#srcurl').value.trim(); if (!u) return;
+  if (custom.includes(u)) { flash('That playlist is already added'); $('#srcurl').value = ''; $('#srcurl').placeholder = 'Already added: see the list above'; return; }
   custom.push(u); store.set('sources', custom); location.reload();
 });
 
