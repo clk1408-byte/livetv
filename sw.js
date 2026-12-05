@@ -1,5 +1,5 @@
 // Live TV service worker: caches only the app itself, never the video streams or playlists.
-const CACHE = 'livetv-v6';
+const CACHE = 'livetv-v7';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png',
   'https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js'

@@ -104,6 +104,7 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
   <div class="brand"><span class="dot"></span>Live TV</div>
   <span id="loadmsg">Loading playlists…</span>
   <button id="installbtn" hidden>Install app</button>
+  <button id="setbtn" class="btn">Settings</button>
 </header>
 
 <main>
@@ -149,7 +150,7 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
     </div>
     <div id="count"></div>
     <div id="list" role="list"></div>
-    <details class="more">
+    <details class="more" id="settings">
       <summary>Playlists &amp; settings</summary>
       <ul id="srclist"></ul>
       <form class="addsrc" id="addsrc">
@@ -613,6 +614,8 @@ $('#addsrc').addEventListener('submit', e => {
   const u = $('#srcurl').value.trim(); if (!u || custom.includes(u)) return;
   custom.push(u); store.set('sources', custom); location.reload();
 });
+
+$('#setbtn').onclick = () => { const d = $('#settings'); d.open = true; d.scrollIntoView({behavior:'smooth', block:'start'}); };
 
 /* ---------- Install as an app ---------- */
 let deferred = null;
