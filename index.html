@@ -46,6 +46,7 @@ video{width:100%;height:100%;display:block;background:#000}
 .now h2{margin:0;font:700 19px/1.2 Archivo}
 #status{font-size:13px;color:var(--mut)}
 #status.ok{color:var(--ok)}#status.bad{color:var(--warn)}
+#meter{font-size:12px;color:var(--mut)}
 .acts{margin-inline-start:auto;display:flex;gap:6px;flex-wrap:wrap}
 .btn{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:8px 12px;min-height:40px}
 .btn:hover{background:var(--panel2)}
@@ -116,6 +117,7 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
       <div>
         <h2 id="nname">Nothing playing</h2>
         <div id="status">Ready</div>
+        <div id="meter"></div>
       </div>
       <div class="acts">
         <button class="btn" id="bprev" title="Previous channel (↑)">Prev</button>
@@ -159,6 +161,7 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
         <button class="btn" id="resetbroken">Un-hide streams that failed on this device</button>
         <button class="btn" id="unhide">Unhide channels</button>
       </div>
+      <div class="toggles" style="margin-top:10px"><label><input type="checkbox" id="saver"> Data saver: max 480p on mobile data (best quality on Wi-Fi)</label></div>
     </details>
   </aside>
 </main>
@@ -412,6 +415,47 @@ async function verifyHere(){
 /* ---------- Player ---------- */
 function setStatus(t, cls){ const s = $('#status'); s.textContent = t; s.className = cls || ''; }
 
+/* ---------- Data saver ---------- */
+let sessionBytes = 0;
+const saverEl = $('#saver'); saverEl.checked = store.get('saver', true);
+saverEl.onchange = () => { store.set('saver', saverEl.checked); applyQuality(); };
+function onMobileData(){
+  const c = navigator.connection;
+  if (!c) return false;                         // desktop browsers don't say: treat as Wi-Fi
+  if (c.type) return c.type === 'cellular';
+  return !!c.saveData;
+}
+function applyQuality(){
+  if (!hls || !hls.levels || !hls.levels.length) return showMeter();
+  const lv = hls.levels;
+  if (saverEl.checked && onMobileData()){
+    let cap = -1;
+    lv.forEach((l, i) => { if ((l.height || 0) <= 480 && (cap < 0 || (l.height || 0) >= (lv[cap].height || 0))) cap = i; });
+    if (cap < 0) cap = lv.reduce((m, l, i) => (l.bitrate < lv[m].bitrate ? i : m), 0); // nothing ≤480p: use the lightest
+    hls.autoLevelCapping = cap;
+  } else {
+    hls.autoLevelCapping = -1;
+    const best = lv.reduce((m, l, i) => ((l.height || 0) * 1e9 + l.bitrate > (lv[m].height || 0) * 1e9 + lv[m].bitrate ? i : m), 0);
+    try { hls.nextAutoLevel = best; } catch {}   // start at the top; drops only if the connection can't keep up
+  }
+  showMeter();
+}
+function showMeter(){
+  const m = $('#meter');
+  const mb = (sessionBytes / 1048576).toFixed(sessionBytes < 1048576 * 10 ? 1 : 0);
+  if (!hls || !hls.levels || !hls.levels.length) { m.textContent = sessionBytes ? `${mb} MB used this session` : ''; return; }
+  const l = hls.levels[hls.currentLevel] || hls.levels[hls.levels.length - 1];
+  const res = l.height ? l.height + 'p' : 'auto';
+  const rate = l.bitrate ? (l.bitrate / 1e6).toFixed(1) + ' Mbps · ~' + (l.bitrate / 1e6 * 0.45).toFixed(1) + ' GB/h' : '';
+  const heights = [...new Set(hls.levels.map(x => x.height).filter(Boolean))];
+  const mobile = onMobileData();
+  let note = mobile ? (saverEl.checked ? 'mobile data · saver on' : 'mobile data') : 'Wi-Fi';
+  if (mobile && saverEl.checked && heights.length && Math.min(...heights) > 480) note += ` · lowest this channel offers is ${Math.min(...heights)}p`;
+  if (heights.length === 1) note += ' · single quality';
+  m.textContent = [res, rate, `${mb} MB this session`, note].filter(Boolean).join(' · ');
+}
+if (navigator.connection && navigator.connection.addEventListener) navigator.connection.addEventListener('change', applyQuality);
+
 function stop(){
   clearTimeout(timer);
   if (hls) { hls.destroy(); hls = null; }
@@ -441,7 +485,7 @@ function play(ch){
       maxBufferLength: 60, maxMaxBufferLength: 120,
       liveSyncDurationCount: 4, liveMaxLatencyDurationCount: 12,
       backBufferLength: 30, lowLatencyMode: false,
-      capLevelToPlayerSize: true, abrEwmaDefaultEstimate: 2e6,
+      capLevelToPlayerSize: false, abrEwmaDefaultEstimate: 5e6,
       manifestLoadingMaxRetry: 2, levelLoadingMaxRetry: 4, fragLoadingMaxRetry: 6, nudgeMaxRetry: 10
     });
     hls.on(Hls.Events.ERROR, (_, d) => {
@@ -454,7 +498,9 @@ function play(ch){
       }
       fail(ch, d.details === 'manifestLoadError' ? 'blocked or offline' : d.details, d.response && d.response.code);
     });
-    hls.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(() => setStatus('Press play')));
+    hls.on(Hls.Events.MANIFEST_PARSED, () => { applyQuality(); v.play().catch(() => setStatus('Press play')); });
+    hls.on(Hls.Events.LEVEL_SWITCHED, showMeter);
+    hls.on(Hls.Events.FRAG_LOADED, (_, d) => { sessionBytes += (d.frag && d.frag.stats && d.frag.stats.loaded) || 0; showMeter(); });
     hls.loadSource(ch.url); hls.attachMedia(v);
   } else {
     v.src = ch.url; v.play().catch(() => {});
