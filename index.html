@@ -27,9 +27,6 @@ header{display:flex;align-items:center;gap:14px;padding:12px max(2vw,14px);borde
 #loadmsg{color:var(--mut);font-size:13px;margin-inline-start:auto}
 #installbtn{border:1px solid var(--acc);background:transparent;color:var(--ink);border-radius:8px;padding:6px 12px;min-height:36px}
 
-.checkbar{display:flex;align-items:center;gap:12px;padding:8px max(2vw,14px);background:var(--panel);border-bottom:1px solid var(--line);font-size:13px;flex-wrap:wrap}
-.meter{flex:1;min-width:120px;height:6px;background:var(--line);border-radius:3px;overflow:hidden}
-.meter i{display:block;height:100%;width:0;background:var(--ok);transition:width .3s}
 
 .desk{padding:12px max(2vw,14px) 4px;display:flex;flex-direction:column;gap:8px}
 .deskrow{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:thin}
@@ -110,12 +107,6 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
   <button id="installbtn" hidden>Install app</button>
 </header>
 
-<div class="checkbar" id="checkbar" hidden>
-  <span id="checkmsg">Checking links…</span>
-  <div class="meter"><i id="checkfill"></i></div>
-  <button class="btn" id="checkstop">Stop</button>
-</div>
-
 <section class="desk" aria-label="News desk">
   <div class="deskrow" id="desk-CA"><b>CA</b></div>
   <div class="deskrow" id="desk-US"><b>US</b></div>
@@ -143,7 +134,7 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
         <button class="btn" id="bcopy">Copy link</button>
       </div>
     </div>
-    <p class="hint">Network buttons try every matching stream until one plays. Links are checked in the background and dead ones are hidden. Keys: ↑ ↓ change channel, F fullscreen, M mute.</p>
+    <p class="hint">Network buttons try every matching stream until one plays. Every link is tested nightly; anything that still fails on this device is hidden for good. Keys: ↑ ↓ change channel, F fullscreen, M mute.</p>
   </div>
 
   <aside class="side">
@@ -160,10 +151,8 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
         <span class="lbl">Show</span>
         <label><input type="checkbox" id="fnews" checked> News only</label>
         <label><input type="checkbox" id="ffav"> Favourites</label>
-        <label><input type="checkbox" id="fok"> Verified working only</label>
         <label><input type="checkbox" id="fbroken" checked> Hide dead links</label>
       </div>
-      <button class="btn" id="checkbtn">Check links in this list</button>
     </div>
     <div id="count"></div>
     <div id="list" role="list"></div>
@@ -174,10 +163,9 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
         <input id="srcurl" type="url" placeholder="Add an M3U playlist URL" required>
         <button class="btn">Add</button>
       </form>
-      <div class="toggles" style="margin-top:10px"><label><input type="checkbox" id="autocheck" checked> Check links automatically when the app opens</label></div>
+      <p id="checkedinfo" style="color:var(--mut)"></p>
       <div class="setrow">
-        <button class="btn" id="recheck">Re-check everything in this list</button>
-        <button class="btn" id="resetbroken">Forget dead-link results</button>
+        <button class="btn" id="resetbroken">Un-hide streams that failed on this device</button>
         <button class="btn" id="unhide">Unhide channels</button>
       </div>
     </details>
@@ -187,17 +175,6 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js"></script>
 <script>
 {
-const IPTV = 'https://iptv-org.github.io/iptv/';
-const BUILTIN = [
-  {id:'ca',  label:'iptv-org · Canada',  url:IPTV+'countries/ca.m3u', country:'CA', iptv:true},
-  {id:'us',  label:'iptv-org · USA',     url:IPTV+'countries/us.m3u', country:'US', iptv:true},
-  {id:'uk',  label:'iptv-org · UK',      url:IPTV+'countries/uk.m3u', country:'UK', iptv:true},
-  {id:'fr',  label:'iptv-org · France',  url:IPTV+'countries/fr.m3u', country:'FR', iptv:true},
-  {id:'news',label:'iptv-org · News',    url:IPTV+'categories/news.m3u', iptv:true},
-  {id:'eng', label:'iptv-org · English', url:IPTV+'languages/eng.m3u', lang:'en', iptv:true},
-  {id:'fra', label:'iptv-org · French',  url:IPTV+'languages/fra.m3u', lang:'fr', iptv:true},
-  {id:'ftv', label:'Free-TV',            url:'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8'}
-];
 
 // News desk: networks matched by name across all loaded playlists
 const DESK = [
@@ -228,7 +205,7 @@ const favs = new Set(store.get('favs', []));
 const hidden = new Set(store.get('hidden', []));
 const status = store.get('status', {});        // url -> [1 working | 0 dead, timestamp]
 let custom = store.get('sources', []);
-let state = {c:'ALL', q:'', news:true, fav:false, okOnly:false, hideDead:true, en:true, fr:true, other:false};
+let state = {c:'ALL', q:'', news:true, fav:false, hideDead:true, en:true, fr:true, other:false};
 let current = null, queue = [], hls = null, timer = null, visible = [];
 let started = false, recoveries = 0;
 const httpsPage = location.protocol === 'https:';
@@ -293,6 +270,7 @@ function add(list){
 
 // Language: iptv-org tells us via its language lists. Free-TV-only channels are kept (they're curated).
 function langOf(ch){
+  if (ch.lang) return ch.lang;
   const s = langs.get(ch.url);
   if (s) return s.has('en') ? 'en' : s.has('fr') ? 'fr' : 'other';
   return ch.iptv ? 'other' : '?';
@@ -308,29 +286,40 @@ function langOk(ch){
 let renderT; const renderSoon = () => { clearTimeout(renderT); renderT = setTimeout(() => { render(); renderDesk(); }, 150); };
 
 async function loadAll(){
-  const srcs = [...BUILTIN, ...custom.map(u => ({id:u, label:u, url:u, custom:true}))];
-  let done = 0, okN = 0;
-  const msg = () => { $('#loadmsg').textContent = `Playlists ${done}/${srcs.length} · ${channels.length.toLocaleString()} channels`; };
-  msg();
+  // 1. The nightly-checked list from this repo (built by tools/check_links.py)
+  try {
+    const r = await fetch('channels.json', {cache:'no-cache'});
+    if (!r.ok) throw new Error(r.status);
+    const data = await r.json();
+    add(data.channels.map(c => ({
+      name: c.n, url: c.u, country: c.c, group: c.g || '', logo: c.l || '', res: c.r || '',
+      lang: c.lang, geo: !!c.geo, iptv: c.lang !== '?', restricted: false, insecure: false,
+      news: !!c.news || DESK.some(d => d[2].test(c.n))
+    })));
+    const when = new Date(data.checked);
+    $('#checkedinfo').textContent = `Links last tested ${when.toLocaleString()} · ${(data.counts.ok + data.counts.geo).toLocaleString()} kept, ${data.counts.dead.toLocaleString()} dead removed.`;
+  } catch {
+    $('#checkedinfo').textContent = 'The checked channel list isn’t available yet. Run the “Check stream links” action on GitHub.';
+  }
+  // 2. Any playlists you added yourself (not pre-checked)
+  const srcs = custom.map(u => ({id:u, label:u, url:u, custom:true}));
   await Promise.all(srcs.map(async s => {
     try {
       const r = await fetch(s.url, {cache:'no-cache'});
       if (!r.ok) throw new Error(r.status);
-      add(parse(await r.text(), s)); s.ok = true; okN++;
+      add(parse(await r.text(), s)); s.ok = true;
     } catch { s.ok = false; }
-    done++; msg(); renderSoon();
   }));
   channels.sort((a, b) => a.name.localeCompare(b.name));
-  $('#loadmsg').textContent = okN ? `${channels.length.toLocaleString()} channels` : 'Could not load playlists — check your connection';
+  $('#loadmsg').textContent = channels.length ? `${channels.length.toLocaleString()} channels` : 'Could not load channels — check your connection';
   renderSources(srcs); render(); renderDesk();
   const last = store.get('last', null);
   if (last && byUrl.has(last)) mark(byUrl.get(last));
-  if (store.get('autocheck', true)) checkLinks(false, true);
 }
 
 function playable(ch){ return !(httpsPage && ch.insecure); }
 function rank(ch){ // lower is better
-  return (isDead(ch.url) ? 100 : 0) + (ch.restricted ? 20 : 0) + (playable(ch) ? 0 : 50) - (isOk(ch.url) ? 10 : 0) - (parseInt(ch.res) || 0) / 1000;
+  return (isDead(ch.url) ? 100 : 0) + (ch.restricted ? 20 : 0) + (playable(ch) ? 0 : 50) - (isOk(ch.url) ? 10 : 0) + (ch.geo ? 5 : 0) - (parseInt(ch.res) || 0) / 1000;
 }
 const usable = c => !hidden.has(c.url) && langOk(c) && !isDead(c.url) && playable(c);
 function matches(re, ctry){ return channels.filter(c => re.test(c.name) && c.country === ctry && !hidden.has(c.url) && langOk(c)); }
@@ -364,8 +353,7 @@ function baseFiltered(){ // everything except the link-status filters
 }
 function filtered(){
   return baseFiltered().filter(c => c === current || (
-    (!state.hideDead || (!isDead(c.url) && playable(c))) &&
-    (!state.okOnly || isOk(c.url))));
+    (!state.hideDead || (!isDead(c.url) && playable(c)))));
 }
 
 function render(){
@@ -376,7 +364,7 @@ function render(){
     const logo = c.logo ? `<img src="${esc(c.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">` : `<span class="ph">${esc(c.country)}</span>`;
     const l = langOf(c);
     const tags = [
-      isOk(c.url) && '<span class="tag ok" title="Checked and working">✓</span>',
+      isOk(c.url) && '<span class="tag ok" title="Played on this device">✓</span>',
       (l === 'en' || l === 'fr') && `<span class="tag">${l.toUpperCase()}</span>`,
       c.res && `<span class="tag">${esc(c.res)}</span>`,
       !playable(c) && '<span class="tag" title="http:// stream — blocked when the app runs over https">http</span>',
@@ -391,55 +379,7 @@ $('#list').addEventListener('click', e => {
   queue = []; play(visible[+b.dataset.i]);
 });
 
-/* ---------- Link checker ---------- */
-let checking = null;
-async function probe(ch){
-  if (!playable(ch)) return false;
-  const ac = new AbortController();
-  const t = setTimeout(() => ac.abort(), 8000);
-  try {
-    const r = await fetch(ch.url, {signal: ac.signal, cache: 'no-store'});
-    if (!r.ok) return false;
-    const hlsLike = /\.m3u8?(\?|$)/i.test(ch.url) || /mpegurl/i.test(r.headers.get('content-type') || '');
-    if (!hlsLike){ ac.abort(); return true; }        // got a response; don't download the whole stream
-    const txt = await r.text();
-    return txt.includes('#EXTM3U') || txt.includes('#EXTINF');
-  } catch { return false; }
-  finally { clearTimeout(t); }
-}
-
-async function checkLinks(all, auto){
-  if (checking) return;
-  const list = baseFiltered().filter(c => all || !status[c.url] || Date.now() - status[c.url][1] > DAY);
-  if (!list.length){ if (!auto) flash('All links in this list were checked in the last 24 h'); return; }
-  const run = checking = {stop:false};
-  let i = 0, done = 0, good = 0;
-  $('#checkbar').hidden = false;
-  const upd = () => {
-    $('#checkmsg').textContent = `Checking links ${done.toLocaleString()} / ${list.length.toLocaleString()} · ${good} working`;
-    $('#checkfill').style.width = (done / list.length * 100) + '%';
-  };
-  upd();
-  const worker = async () => {
-    while (!run.stop && i < list.length){
-      const ch = list[i++];
-      const ok = await probe(ch);
-      if (run.stop) break;
-      setResult(ch.url, ok); done++; if (ok) good++;
-      upd(); renderSoon();
-    }
-  };
-  await Promise.all(Array.from({length: 10}, worker));
-  checking = null;
-  $('#checkbar').hidden = true;
-  store.set('status', status);
-  render(); renderDesk();
-  flash(run.stop ? `Stopped · ${good} of ${done} working` : `Checked ${done.toLocaleString()} links · ${good} working, ${done - good} dead and hidden`);
-}
 function flash(t){ $('#loadmsg').textContent = t; }
-$('#checkbtn').onclick = () => checkLinks(false, false);
-$('#recheck').onclick = () => checkLinks(true, false);
-$('#checkstop').onclick = () => { if (checking) checking.stop = true; };
 
 /* ---------- Player ---------- */
 function setStatus(t, cls){ const s = $('#status'); s.textContent = t; s.className = cls || ''; }
@@ -563,7 +503,7 @@ const saved = store.get('filters', null);
 if (saved) Object.assign(state, saved, {q:''});
 const bind = (id, key) => { const el = $(id); el.checked = state[key]; el.onchange = () => { state[key] = el.checked; store.set('filters', state); render(); renderDesk(); }; };
 bind('#len','en'); bind('#lfr','fr'); bind('#lot','other');
-bind('#fnews','news'); bind('#ffav','fav'); bind('#fok','okOnly'); bind('#fbroken','hideDead');
+bind('#fnews','news'); bind('#ffav','fav'); bind('#fbroken','hideDead');
 for (const x of $('#ctry').children) x.classList.toggle('on', x.dataset.c === state.c);
 $('#ctry').addEventListener('click', e => {
   const b = e.target.closest('[data-c]'); if (!b) return;
@@ -573,11 +513,11 @@ $('#ctry').addEventListener('click', e => {
 });
 let qt; $('#q').addEventListener('input', e => { clearTimeout(qt); qt = setTimeout(() => { state.q = e.target.value; render(); }, 120); });
 
-const ac = $('#autocheck'); ac.checked = store.get('autocheck', true); ac.onchange = () => store.set('autocheck', ac.checked);
-$('#resetbroken').onclick = () => { for (const k in status) delete status[k]; store.set('status', {}); render(); renderDesk(); flash('Link results cleared'); };
+$('#resetbroken').onclick = () => { for (const k in status) delete status[k]; store.set('status', {}); render(); renderDesk(); flash('Streams that failed here will show again'); };
 $('#unhide').onclick = () => { hidden.clear(); store.set('hidden', []); render(); renderDesk(); flash('Hidden channels restored'); };
 
 function renderSources(srcs){
+  if (!srcs.length) { $('#srclist').innerHTML = '<li>No extra playlists added.</li>'; return; }
   $('#srclist').innerHTML = srcs.map(s => `<li><span>${s.ok ? '✓' : '✗'} ${esc(s.label)}</span>${s.custom ? `<button class="x" data-rm="${esc(s.url)}" title="Remove">remove</button>` : ''}</li>`).join('');
 }
 $('#srclist').addEventListener('click', e => {
