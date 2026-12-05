@@ -189,7 +189,7 @@ def main():
             "l": ch["logo"], "r": ch["res"], "lang": lang,
             "news": bool(re.search(r"news|info|actualit", ch["group"], re.I) or NEWS_RE.search(ch["name"])),
             **({"geo": 1} if (r == "geo" or ch["geo"]) else {}),
-            **({"mine": 1} if ch.get("mine") else {}),
+            **({"mine": ch["mine"]} if ch.get("mine") else {}),
         })
         if ch.get("mine") in mine:
             mine[ch["mine"]]["kept"] += 1
