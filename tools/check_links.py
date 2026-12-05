@@ -63,7 +63,7 @@ def country_of(attrs, group, src):
     if re.search(r"usa|united states|america", g): return "US"
     if re.search(r"\buk\b|united kingdom|britain", g): return "UK"
     if "france" in g: return "FR"
-    return None
+    return "XX" if src.get("custom") else None
 
 
 def parse(text, src, channels, langs):
@@ -92,6 +92,8 @@ def parse(text, src, channels, langs):
                 ch = channels.get(url)
                 if ch:
                     ch["geo"] = ch["geo"] or cur["geo"]
+                    if src.get("custom") and not ch.get("mine"):
+                        ch["mine"] = src["url"]
                     ch["iptv"] = ch["iptv"] or bool(src.get("iptv"))
                     ch["logo"] = ch["logo"] or cur["attrs"].get("tvg-logo", "")
                 else:
@@ -99,6 +101,7 @@ def parse(text, src, channels, langs):
                         "name": clean, "url": url, "country": country, "group": group,
                         "logo": cur["attrs"].get("tvg-logo", ""), "res": res.group(1) if res else "",
                         "iptv": bool(src.get("iptv")), "geo": cur["geo"],
+                        "mine": src["url"] if src.get("custom") else None,
                     }
             cur = None
 
@@ -142,14 +145,27 @@ def check(ch):
     return "dead"
 
 
+def my_playlists():
+    try:
+        with open("my-playlists.txt", encoding="utf-8") as f:
+            return [l.strip() for l in f if l.strip() and not l.strip().startswith("#")]
+    except FileNotFoundError:
+        return []
+
+
 def main():
     channels, langs = {}, {}
-    for src in SOURCES:
+    mine = {u: {"u": u, "ok": False, "found": 0, "kept": 0} for u in my_playlists()}
+    for src in SOURCES + [{"url": u, "custom": True} for u in mine]:
         status, _, body, _ = fetch(src["url"])
         if status != 200:
             print(f"! could not load {src['url']} ({status})", file=sys.stderr)
             continue
+        before = sum(1 for c in channels.values() if c.get("mine") == src["url"])
         parse(body.decode("utf-8", "replace"), src, channels, langs)
+        if src.get("custom"):
+            mine[src["url"]]["ok"] = True
+            mine[src["url"]]["found"] = sum(1 for c in channels.values() if c.get("mine") == src["url"]) - before
     print(f"{len(channels)} candidate channels")
 
     t0 = time.time()
@@ -173,12 +189,15 @@ def main():
             "l": ch["logo"], "r": ch["res"], "lang": lang,
             "news": bool(re.search(r"news|info|actualit", ch["group"], re.I) or NEWS_RE.search(ch["name"])),
             **({"geo": 1} if (r == "geo" or ch["geo"]) else {}),
+            **({"mine": 1} if ch.get("mine") else {}),
         })
+        if ch.get("mine") in mine:
+            mine[ch["mine"]]["kept"] += 1
     out.sort(key=lambda c: c["n"].lower())
     print(counts)
     with open("channels.json", "w", encoding="utf-8") as f:
         json.dump({"checked": datetime.now(timezone.utc).isoformat(timespec="minutes"),
-                   "counts": counts, "channels": out}, f, ensure_ascii=False, separators=(",", ":"))
+                   "counts": counts, "playlists": list(mine.values()), "channels": out}, f, ensure_ascii=False, separators=(",", ":"))
 
 
 def debug(urls):

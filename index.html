@@ -153,10 +153,8 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
     <details class="more" id="settings">
       <summary>Playlists &amp; settings</summary>
       <ul id="srclist"></ul>
-      <form class="addsrc" id="addsrc">
-        <input id="srcurl" type="url" placeholder="Add an M3U playlist URL" required>
-        <button class="btn">Add</button>
-      </form>
+      <p><a class="btn" id="editlists" href="https://github.com/clk1408-byte/livetv/edit/main/my-playlists.txt" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none">Add or remove playlists (on GitHub)</a></p>
+      <p style="color:var(--mut);margin:4px 0 0">Your playlists are shared by all your devices. After you save the file on GitHub, they’re tested and appear under “Added” in a minute or two.</p>
       <p id="checkedinfo" style="color:var(--mut)"></p>
       <div class="setrow">
         <button class="btn" id="resetbroken">Un-hide streams that failed on this device</button>
@@ -291,8 +289,9 @@ async function loadAll(){
     add(data.channels.map(c => ({
       name: c.n.replace(/\s*Ⓖ/g, '').trim(), url: c.u, country: c.c, group: c.g || '', logo: c.l || '', res: c.r || '',
       lang: c.lang, geo: !!c.geo, iptv: c.lang !== '?', restricted: false, insecure: false,
-      news: !!c.news || DESK.some(d => d[2].test(c.n))
+      news: !!c.news || DESK.some(d => d[2].test(c.n)), custom: !!c.mine
     })));
+    shared = data.playlists || [];
     const when = new Date(data.checked);
     $('#checkedinfo').textContent = `Links last tested ${when.toLocaleString()} · ${(data.counts.ok + data.counts.geo).toLocaleString()} kept, ${data.counts.dead.toLocaleString()} dead removed.`;
   } catch {
@@ -601,20 +600,16 @@ let qt; $('#q').addEventListener('input', e => { clearTimeout(qt); qt = setTimeo
 $('#resetbroken').onclick = () => { for (const k in status) delete status[k]; store.set('status', {}); render(); renderDesk(); flash('Streams that failed here will show again'); };
 $('#unhide').onclick = () => { hidden.clear(); store.set('hidden', []); render(); renderDesk(); flash('Hidden channels restored'); };
 
+let shared = [];
 function renderSources(srcs){
-  $('#minetab').hidden = !srcs.length;
-  if (!srcs.length) { $('#srclist').innerHTML = '<li>No extra playlists added.</li>'; return; }
-  $('#srclist').innerHTML = srcs.map(s => `<li><span>${s.ok ? (s.n ? `✓ ${s.n} channels ·` : '⚠ loaded, but the playlist is empty ·') : '✗ could not load ·'} ${esc(s.label)}</span>${s.custom ? `<button class="x" data-rm="${esc(s.url)}" title="Remove">remove</button>` : ''}</li>`).join('');
+  $('#minetab').hidden = !(srcs.length || shared.length);
+  const a = shared.map(p => `<li><span>${!p.ok ? '✗ could not load ·' : !p.found ? '⚠ empty playlist ·' : `✓ ${p.kept} of ${p.found} channels working ·`} ${esc(p.u)}</span></li>`);
+  const b = srcs.map(s => `<li><span>${s.ok ? `${s.n} channels ·` : '✗ could not load ·'} ${esc(s.label)} <em>(this device only)</em></span><button class="x" data-rm="${esc(s.url)}" title="Remove">remove</button></li>`);
+  $('#srclist').innerHTML = [...a, ...b].join('') || '<li>No extra playlists yet.</li>';
 }
 $('#srclist').addEventListener('click', e => {
   const b = e.target.closest('[data-rm]'); if (!b) return;
   custom = custom.filter(u => u !== b.dataset.rm); store.set('sources', custom); location.reload();
-});
-$('#addsrc').addEventListener('submit', e => {
-  e.preventDefault();
-  const u = $('#srcurl').value.trim(); if (!u) return;
-  if (custom.includes(u)) { flash('That playlist is already added'); $('#srcurl').value = ''; $('#srcurl').placeholder = 'Already added: see the list above'; return; }
-  custom.push(u); store.set('sources', custom); location.reload();
 });
 
 $('#setbtn').onclick = () => { const d = $('#settings'); d.open = true; d.scrollIntoView({behavior:'smooth', block:'start'}); };

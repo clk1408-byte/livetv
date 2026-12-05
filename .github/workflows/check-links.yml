@@ -8,6 +8,7 @@ on:
     paths:
       - tools/check_links.py
       - tools/debug_urls.txt
+      - my-playlists.txt
       - .github/workflows/check-links.yml
 
 permissions:

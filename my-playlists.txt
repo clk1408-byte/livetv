@@ -1,0 +1,9 @@
+# My extra playlists for the Live TV app
+#
+# Put one M3U playlist link per line. Lines starting with # are ignored.
+# When you save (commit) this file, GitHub tests every channel in it within
+# a minute or two, and the working ones show up on all your devices under
+# the "Added" tab. They're re-tested every night with everything else.
+#
+# Note: this repo is public, so anyone could see the links you put here.
+
