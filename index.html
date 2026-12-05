@@ -86,6 +86,7 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
 #srclist li{display:flex;justify-content:space-between;gap:8px;padding:3px 0}
 #srclist .x{background:none;border:0;color:var(--warn);padding:0 4px}
 .setrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.sync{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 
 @media(max-width:860px){
   main{grid-template-columns:minmax(0,1fr);padding-top:0}
@@ -159,6 +160,14 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
       <div class="setrow">
         <button class="btn" id="resetbroken">Un-hide streams that failed on this device</button>
         <button class="btn" id="unhide">Unhide channels</button>
+      </div>
+      <div class="sync">
+        <strong>Sync hidden channels &amp; favourites between devices</strong>
+        <p id="syncmsg" style="color:var(--mut);margin:4px 0 8px">Not set up on this device.</p>
+        <form class="addsrc" id="syncform">
+          <input id="synctoken" type="password" placeholder="GitHub access token for livetv-data" autocomplete="off">
+          <button class="btn">Save</button>
+        </form>
       </div>
       <div class="toggles" style="margin-top:10px"><label><input type="checkbox" id="saver"> Data saver: max 480p on mobile data (best quality on Wi-Fi)</label></div>
     </details>
@@ -560,11 +569,11 @@ $('#bprev').onclick = () => step(-1);
 $('#bfav').onclick = () => {
   if (!current) return;
   favs.has(current.url) ? favs.delete(current.url) : favs.add(current.url);
-  store.set('favs', [...favs]); mark(current);
+  store.set('favs', [...favs]); prefsChanged(); mark(current);
 };
 $('#bhide').onclick = () => {
   if (!current) return;
-  hidden.add(current.url); store.set('hidden', [...hidden]);
+  hidden.add(current.url); store.set('hidden', [...hidden]); prefsChanged();
   setStatus('Hidden — it won’t show in your lists again (undo in settings)');
   render(); renderDesk();
 };
@@ -598,7 +607,7 @@ $('#ctry').addEventListener('click', e => {
 let qt; $('#q').addEventListener('input', e => { clearTimeout(qt); qt = setTimeout(() => { state.q = e.target.value; render(); }, 120); });
 
 $('#resetbroken').onclick = () => { for (const k in status) delete status[k]; store.set('status', {}); render(); renderDesk(); flash('Streams that failed here will show again'); };
-$('#unhide').onclick = () => { hidden.clear(); store.set('hidden', []); render(); renderDesk(); flash('Hidden channels restored'); };
+$('#unhide').onclick = () => { hidden.clear(); store.set('hidden', []); prefsChanged(); render(); renderDesk(); flash('Hidden channels restored'); };
 
 let shared = [];
 function renderSources(srcs){
@@ -621,6 +630,83 @@ $('#installbtn').onclick = async () => { if (!deferred) return; deferred.prompt(
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 if (!window.Hls) setStatus('Player library failed to load — check your connection', 'bad');
+/* ---------- Sync (private GitHub repo, same approach as Jetsetr) ---------- */
+const SYNC_REPO = 'clk1408-byte/livetv-data', SYNC_FILE = 'livetv-prefs.json';
+const SYNC_URL = `https://api.github.com/repos/${SYNC_REPO}/contents/${SYNC_FILE}`;
+let syncSha = null, syncT = null, syncing = false;
+const token = () => store.get('ghtoken', '');
+const b64enc = str => btoa(unescape(encodeURIComponent(str)));
+const b64dec = str => decodeURIComponent(escape(atob(str.replace(/\s/g, ''))));
+const syncMsg = t => { $('#syncmsg').textContent = t; };
+function gh(method, body){
+  return fetch(SYNC_URL + (method === 'GET' ? '?t=' + Date.now() : ''), {
+    method, cache: 'no-store',
+    headers: {Authorization: 'Bearer ' + token(), Accept: 'application/vnd.github+json'},
+    body: body ? JSON.stringify(body) : undefined
+  });
+}
+function applyPrefs(p){
+  hidden.clear(); (p.hidden || []).forEach(u => hidden.add(u));
+  favs.clear(); (p.favs || []).forEach(u => favs.add(u));
+  store.set('hidden', [...hidden]); store.set('favs', [...favs]);
+  render(); if (current) mark(current);
+}
+async function pull(){
+  const r = await gh('GET');
+  if (r.status === 404) return null;                 // no file yet
+  if (r.status === 401) throw new Error('token');
+  if (!r.ok) throw new Error(r.status);
+  const j = await r.json(); syncSha = j.sha;
+  return JSON.parse(b64dec(j.content));
+}
+async function push(){
+  const body = {hidden: [...hidden], favs: [...favs], updated: store.get('prefsUpdated', Date.now())};
+  const r = await gh('PUT', {message: 'Update Live TV preferences', content: b64enc(JSON.stringify(body)), ...(syncSha ? {sha: syncSha} : {})});
+  if ((r.status === 409 || r.status === 422) && !push.retried) { push.retried = true; await pull().catch(() => {}); try { return await push(); } finally { push.retried = false; } }   // file moved on: retry with its new version
+  if (r.status === 401) throw new Error('token');
+  if (!r.ok) throw new Error(r.status);
+  syncSha = (await r.json()).content.sha;
+  store.set('prefsSynced', body.updated);
+}
+async function syncNow(){
+  if (!token() || syncing) return;
+  syncing = true;
+  try {
+    syncMsg('Syncing…');
+    const remote = await pull();
+    const localUpdated = store.get('prefsUpdated', 0), synced = store.get('prefsSynced', 0);
+    if (!remote){
+      await push();
+    } else if (!synced){
+      // first sync on this device: keep everything from both sides
+      applyPrefs({hidden: [...new Set([...remote.hidden || [], ...hidden])], favs: [...new Set([...remote.favs || [], ...favs])]});
+      store.set('prefsUpdated', Date.now()); await push();
+    } else if (localUpdated > synced){
+      await push();                                  // this device changed since last sync
+    } else if ((remote.updated || 0) !== synced){
+      applyPrefs(remote); store.set('prefsUpdated', remote.updated); store.set('prefsSynced', remote.updated);
+    }
+    syncMsg(`Synced ${new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})} · ${hidden.size} hidden, ${favs.size} favourites`);
+  } catch (e) {
+    syncMsg(e.message === 'token' ? 'GitHub refused the token. Check it has access to livetv-data (Contents: read and write).'
+      : e.message === '404' || e.message === '403' ? 'Can’t reach the livetv-data repo with this token.'
+      : 'Sync failed (offline?). Will retry.');
+  } finally { syncing = false; }
+}
+function prefsChanged(){
+  store.set('prefsUpdated', Date.now());
+  if (!token()) return;
+  clearTimeout(syncT); syncT = setTimeout(syncNow, 1500);
+}
+$('#syncform').addEventListener('submit', e => {
+  e.preventDefault();
+  const t = $('#synctoken').value.trim(); if (!t) return;
+  store.set('ghtoken', t); store.set('prefsSynced', 0); $('#synctoken').value = '';
+  syncNow();
+});
+if (token()) { $('#synctoken').placeholder = 'Token saved · paste a new one to replace it'; syncNow(); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
+
 loadAll();
 }
 </script>
