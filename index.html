@@ -134,7 +134,7 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
   <aside class="side">
     <div class="filters">
       <div class="seg" id="ctry">
-        <button data-c="ALL" class="on">All</button><button data-c="CA">Canada</button><button data-c="US">USA</button><button data-c="UK">UK</button><button data-c="FR">France</button>
+        <button data-c="ALL" class="on">All</button><button data-c="CA">Canada</button><button data-c="US">USA</button><button data-c="UK">UK</button><button data-c="FR">France</button><button data-c="MINE" id="minetab" hidden>Added</button>
       </div>
       <input id="q" type="search" placeholder="Search channels…" autocomplete="off">
       <div class="toggles">
@@ -248,7 +248,7 @@ function parse(text, src){
           name: clean, res, url: line, country, group, iptv: !!src.iptv,
           logo: cur.attrs['tvg-logo'] || '', restricted: !!cur.restricted, geo: /Ⓖ|geo-?blocked/i.test(cur.name),
           news: /news|info|actualit/i.test(group) || DESK.some(d => d[2].test(clean)),
-          insecure: line.startsWith('http:')
+          insecure: line.startsWith('http:'), custom: !!src.custom
         });
       }
       cur = null;
@@ -260,7 +260,7 @@ function parse(text, src){
 function add(list){
   for (const ch of list){
     const o = byUrl.get(ch.url);
-    if (o){ o.news ||= ch.news; o.iptv ||= ch.iptv; if (!o.logo) o.logo = ch.logo; continue; }
+    if (o){ o.news ||= ch.news; o.iptv ||= ch.iptv; o.custom ||= ch.custom; if (!o.logo) o.logo = ch.logo; continue; }
     byUrl.set(ch.url, ch); channels.push(ch);
   }
 }
@@ -304,7 +304,7 @@ async function loadAll(){
     try {
       const r = await fetch(s.url, {cache:'no-cache'});
       if (!r.ok) throw new Error(r.status);
-      add(parse(await r.text(), s)); s.ok = true;
+      const got = parse(await r.text(), s); add(got); s.ok = true; s.n = got.length;
     } catch { s.ok = false; }
   }));
   channels.sort((a, b) => a.name.localeCompare(b.name));
@@ -328,8 +328,8 @@ function baseFiltered(){ // everything except the link-status filters
   const q = state.q.toLowerCase();
   return channels.filter(c =>
     !hidden.has(c.url) && langOk(c) &&
-    (state.c === 'ALL' || c.country === state.c) &&
-    (!state.news || c.news) &&
+    (state.c === 'MINE' ? c.custom : (state.c === 'ALL' || c.country === state.c)) &&
+    (state.c === 'MINE' || !state.news || c.news) &&
     (!state.fav || favs.has(c.url)) &&
     (!q || c.name.toLowerCase().includes(q) || c.group.toLowerCase().includes(q)));
 }
@@ -602,8 +602,9 @@ $('#resetbroken').onclick = () => { for (const k in status) delete status[k]; st
 $('#unhide').onclick = () => { hidden.clear(); store.set('hidden', []); render(); renderDesk(); flash('Hidden channels restored'); };
 
 function renderSources(srcs){
+  $('#minetab').hidden = !srcs.length;
   if (!srcs.length) { $('#srclist').innerHTML = '<li>No extra playlists added.</li>'; return; }
-  $('#srclist').innerHTML = srcs.map(s => `<li><span>${s.ok ? '✓' : '✗'} ${esc(s.label)}</span>${s.custom ? `<button class="x" data-rm="${esc(s.url)}" title="Remove">remove</button>` : ''}</li>`).join('');
+  $('#srclist').innerHTML = srcs.map(s => `<li><span>${s.ok ? `✓ ${s.n} channels ·` : '✗ could not load ·'} ${esc(s.label)}</span>${s.custom ? `<button class="x" data-rm="${esc(s.url)}" title="Remove">remove</button>` : ''}</li>`).join('');
 }
 $('#srclist').addEventListener('click', e => {
   const b = e.target.closest('[data-rm]'); if (!b) return;
