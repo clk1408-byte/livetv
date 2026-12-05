@@ -1,0 +1,12 @@
+name: Peek playlist
+on:
+  push:
+    paths: [.github/workflows/peek.yml]
+jobs:
+  peek:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -sSL -D - https://iptv-org.github.io/iptv/categories/xxx.m3u -o x.m3u | head -12
+          echo "lines: $(wc -l < x.m3u)  extinf: $(grep -c '^#EXTINF' x.m3u)"
+          head -c 600 x.m3u | sed -E 's#(https?://)[^ ]*#\1[url]#g'
