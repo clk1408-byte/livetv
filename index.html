@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live TV</title>
+<meta name="theme-color" content="#0c0e12">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0c0e12;--panel:#14171d;--panel2:#1b1f27;--line:#262b35;--ink:#eef1f6;--mut:#8b93a3;--acc:#e8402f;--ok:#3fb27f;--warn:#e6a23c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+header{display:flex;align-items:center;gap:14px;padding:12px max(2vw,14px);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{font:800 22px/1 Archivo,sans-serif;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 4px #e8402f33;animation:pulse 2s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 7px #e8402f11}}
+#loadmsg{color:var(--mut);font-size:13px;margin-inline-start:auto}
+#installbtn{border:1px solid var(--acc);background:transparent;color:var(--ink);border-radius:8px;padding:6px 12px;min-height:36px}
+
+.checkbar{display:flex;align-items:center;gap:12px;padding:8px max(2vw,14px);background:var(--panel);border-bottom:1px solid var(--line);font-size:13px;flex-wrap:wrap}
+.meter{flex:1;min-width:120px;height:6px;background:var(--line);border-radius:3px;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--ok);transition:width .3s}
+
+.desk{padding:12px max(2vw,14px) 4px;display:flex;flex-direction:column;gap:8px}
+.deskrow{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:thin}
+.deskrow b{flex:none;align-self:center;font:700 12px Archivo;color:var(--mut);width:30px}
+.chip{flex:none;border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:8px 14px;min-height:40px;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.chip:hover:not(:disabled){border-color:#3a4150;background:var(--panel2)}
+.chip:disabled{opacity:.35;cursor:default}
+.chip small{color:var(--mut);font-size:12px}
+.chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.chip.on small{color:#ffffffcc}
+
+main{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(300px,1fr);gap:14px;padding:10px max(2vw,14px) 20px;align-items:start}
+.stage{position:sticky;top:10px}
+.screen{position:relative;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:16/9;border:1px solid var(--line)}
+video{width:100%;height:100%;display:block;background:#000}
+.idle{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--mut);padding:20px;pointer-events:none}
+.idle strong{display:block;font:700 20px Archivo;color:var(--ink);margin-bottom:4px}
+.now{display:flex;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap}
+.now img{width:44px;height:44px;object-fit:contain;background:#fff1;border-radius:8px;padding:4px}
+.now h2{margin:0;font:700 19px/1.2 Archivo}
+#status{font-size:13px;color:var(--mut)}
+#status.ok{color:var(--ok)}#status.bad{color:var(--warn)}
+.acts{margin-inline-start:auto;display:flex;gap:6px;flex-wrap:wrap}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:8px 12px;min-height:40px}
+.btn:hover{background:var(--panel2)}
+.btn.fav-on{color:#ffcc4d;border-color:#ffcc4d66}
+.hint{color:var(--mut);font-size:12.5px;margin-top:8px}
+
+.side{background:var(--panel);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;max-height:calc(100vh - 20px);position:sticky;top:10px}
+.filters{padding:12px;display:flex;flex-direction:column;gap:10px;border-bottom:1px solid var(--line)}
+.seg{display:flex;gap:4px;flex-wrap:wrap}
+.seg button{border:1px solid var(--line);background:transparent;border-radius:8px;padding:6px 11px;min-height:36px}
+.seg button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#q{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:16px}
+.toggles{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:13px;color:var(--mut)}
+.toggles label{display:flex;align-items:center;gap:6px;cursor:pointer;min-height:28px}
+.toggles .lbl{color:var(--ink);font-weight:600;width:100%;margin-top:2px}
+#count{font-size:12px;color:var(--mut);padding:8px 12px 0}
+#list{overflow-y:auto;padding:6px;flex:1}
+.row{display:flex;align-items:center;gap:10px;width:100%;text-align:start;background:transparent;border:0;border-radius:8px;padding:7px 8px;min-height:48px}
+.row:hover{background:var(--panel2)}
+.row.cur{background:#e8402f22;outline:1px solid #e8402f66}
+.row img,.row .ph{width:34px;height:34px;flex:none;object-fit:contain;border-radius:6px;background:#fff1;padding:3px}
+.row .ph{display:grid;place-items:center;font:700 12px Archivo;color:var(--mut)}
+.row .t{flex:1;overflow:hidden}
+.row .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.row .m{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.row.broken .n{color:var(--mut);text-decoration:line-through}
+.tag{font-size:10.5px;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--mut);flex:none}
+.tag.ok{color:var(--ok);border-color:#3fb27f55}
+.star{color:#ffcc4d;flex:none}
+
+details.more{border-top:1px solid var(--line);padding:10px 12px;font-size:13px}
+details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
+.addsrc{display:flex;gap:6px;margin-top:8px}
+.addsrc input{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:16px}
+#srclist{margin:8px 0 0;padding:0;list-style:none;color:var(--mut)}
+#srclist li{display:flex;justify-content:space-between;gap:8px;padding:3px 0}
+#srclist .x{background:none;border:0;color:var(--warn);padding:0 4px}
+.setrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+
+@media(max-width:860px){
+  main{grid-template-columns:minmax(0,1fr);padding-top:0}
+  .stage{top:0;z-index:5;background:var(--bg);padding-top:8px;margin:0 calc(-1 * max(2vw,14px));padding-inline:max(2vw,14px);padding-bottom:6px;border-bottom:1px solid var(--line)}
+  .screen{border-radius:8px}
+  .hint{display:none}
+  .now h2{font-size:16px}
+  .side{position:static;max-height:none}
+  #list{overflow:visible}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><span class="dot"></span>Live TV</div>
+  <span id="loadmsg">Loading playlists…</span>
+  <button id="installbtn" hidden>Install app</button>
+</header>
+
+<div class="checkbar" id="checkbar" hidden>
+  <span id="checkmsg">Checking links…</span>
+  <div class="meter"><i id="checkfill"></i></div>
+  <button class="btn" id="checkstop">Stop</button>
+</div>
+
+<section class="desk" aria-label="News desk">
+  <div class="deskrow" id="desk-CA"><b>CA</b></div>
+  <div class="deskrow" id="desk-US"><b>US</b></div>
+  <div class="deskrow" id="desk-UK"><b>UK</b></div>
+  <div class="deskrow" id="desk-FR"><b>FR</b></div>
+</section>
+
+<main>
+  <div class="stage">
+    <div class="screen">
+      <video id="v" controls playsinline></video>
+      <div class="idle" id="idle"><div><strong>Pick a news channel</strong>Tap a network above or a channel in the list.</div></div>
+    </div>
+    <div class="now">
+      <img id="nlogo" alt="" hidden>
+      <div>
+        <h2 id="nname">Nothing playing</h2>
+        <div id="status">Ready</div>
+      </div>
+      <div class="acts">
+        <button class="btn" id="bprev" title="Previous channel (↑)">Prev</button>
+        <button class="btn" id="bnext" title="Next channel (↓)">Next</button>
+        <button class="btn" id="bfav">☆ Favourite</button>
+        <button class="btn" id="bhide" title="Never show this channel again">Hide</button>
+        <button class="btn" id="bcopy">Copy link</button>
+      </div>
+    </div>
+    <p class="hint">Network buttons try every matching stream until one plays. Links are checked in the background and dead ones are hidden. Keys: ↑ ↓ change channel, F fullscreen, M mute.</p>
+  </div>
+
+  <aside class="side">
+    <div class="filters">
+      <div class="seg" id="ctry">
+        <button data-c="ALL" class="on">All</button><button data-c="CA">Canada</button><button data-c="US">USA</button><button data-c="UK">UK</button><button data-c="FR">France</button>
+      </div>
+      <input id="q" type="search" placeholder="Search channels…" autocomplete="off">
+      <div class="toggles">
+        <span class="lbl">Languages</span>
+        <label><input type="checkbox" id="len" checked> English</label>
+        <label><input type="checkbox" id="lfr" checked> French</label>
+        <label><input type="checkbox" id="lot"> Other languages</label>
+        <span class="lbl">Show</span>
+        <label><input type="checkbox" id="fnews" checked> News only</label>
+        <label><input type="checkbox" id="ffav"> Favourites</label>
+        <label><input type="checkbox" id="fok"> Verified working only</label>
+        <label><input type="checkbox" id="fbroken" checked> Hide dead links</label>
+      </div>
+      <button class="btn" id="checkbtn">Check links in this list</button>
+    </div>
+    <div id="count"></div>
+    <div id="list" role="list"></div>
+    <details class="more">
+      <summary>Playlists &amp; settings</summary>
+      <ul id="srclist"></ul>
+      <form class="addsrc" id="addsrc">
+        <input id="srcurl" type="url" placeholder="Add an M3U playlist URL" required>
+        <button class="btn">Add</button>
+      </form>
+      <div class="toggles" style="margin-top:10px"><label><input type="checkbox" id="autocheck" checked> Check links automatically when the app opens</label></div>
+      <div class="setrow">
+        <button class="btn" id="recheck">Re-check everything in this list</button>
+        <button class="btn" id="resetbroken">Forget dead-link results</button>
+        <button class="btn" id="unhide">Unhide channels</button>
+      </div>
+    </details>
+  </aside>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js"></script>
+<script>
+{
+const IPTV = 'https://iptv-org.github.io/iptv/';
+const BUILTIN = [
+  {id:'ca',  label:'iptv-org · Canada',  url:IPTV+'countries/ca.m3u', country:'CA', iptv:true},
+  {id:'us',  label:'iptv-org · USA',     url:IPTV+'countries/us.m3u', country:'US', iptv:true},
+  {id:'uk',  label:'iptv-org · UK',      url:IPTV+'countries/uk.m3u', country:'UK', iptv:true},
+  {id:'fr',  label:'iptv-org · France',  url:IPTV+'countries/fr.m3u', country:'FR', iptv:true},
+  {id:'news',label:'iptv-org · News',    url:IPTV+'categories/news.m3u', iptv:true},
+  {id:'eng', label:'iptv-org · English', url:IPTV+'languages/eng.m3u', lang:'en', iptv:true},
+  {id:'fra', label:'iptv-org · French',  url:IPTV+'languages/fra.m3u', lang:'fr', iptv:true},
+  {id:'ftv', label:'Free-TV',            url:'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8'}
+];
+
+// News desk: networks matched by name across all loaded playlists
+const DESK = [
+  ['CA','CBC News',/\bcbc news\b/i],['CA','CTV News',/\bctv news\b/i],['CA','Global News',/\bglobal news\b/i],
+  ['CA','CityNews',/\bcity ?news\b/i],['CA','ICI RDI',/\b(ici )?rdi\b/i],['CA','CPAC',/\bcpac\b/i],['CA','CP24',/\bcp24\b/i],
+  ['US','CNN',/\bcnn\b/i],['US','FOX',/\bfox (news|weather)|\blivenow\b/i],['US','NBC News',/\bnbc news\b/i],
+  ['US','ABC News',/\babc news\b/i],['US','CBS News',/\bcbs news\b/i],['US','NewsNation',/\bnewsnation\b/i],
+  ['US','Bloomberg',/\bbloomberg\b/i],['US','Scripps News',/\bscripps news\b/i],['US','Reuters',/\breuters\b/i],['US','Yahoo Finance',/\byahoo finance\b/i],
+  ['UK','BBC News',/\bbbc (world )?news\b/i],['UK','Sky News',/\bsky news\b/i],['UK','GB News',/\bgb ?news\b/i],
+  ['UK','TalkTV',/\btalk ?tv\b/i],['UK','Al Jazeera',/\bal jazeera\b/i],
+  ['FR','France 24',/\bfrance ?24\b/i],['FR','franceinfo',/\bfrance ?info\b/i],['FR','BFM TV',/\bbfm ?tv\b/i],
+  ['FR','LCI',/^lci\b/i],['FR','CNews',/^cnews\b/i],['FR','Euronews',/\beuronews\b/i],['FR','TV5Monde',/\btv5 ?monde\b/i]
+];
+
+const $ = s => document.querySelector(s);
+const v = $('#v');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {
+  get(k, d){ try { const x = localStorage.getItem('ltv.'+k); return x ? JSON.parse(x) : d; } catch { return d; } },
+  set(k, x){ try { localStorage.setItem('ltv.'+k, JSON.stringify(x)); } catch {} }
+};
+
+const DAY = 864e5;
+let channels = [];
+const byUrl = new Map();
+const langs = new Map();                       // url -> Set('en','fr',...)
+const favs = new Set(store.get('favs', []));
+const hidden = new Set(store.get('hidden', []));
+const status = store.get('status', {});        // url -> [1 working | 0 dead, timestamp]
+let custom = store.get('sources', []);
+let state = {c:'ALL', q:'', news:true, fav:false, okOnly:false, hideDead:true, en:true, fr:true, other:false};
+let current = null, queue = [], hls = null, timer = null, visible = [];
+let started = false, recoveries = 0;
+const httpsPage = location.protocol === 'https:';
+
+const isDead = u => status[u] && status[u][0] === 0;
+const isOk = u => status[u] && status[u][0] === 1;
+let saveT; const saveStatus = () => { clearTimeout(saveT); saveT = setTimeout(() => store.set('status', status), 500); };
+function setResult(u, ok){ status[u] = [ok ? 1 : 0, Date.now()]; saveStatus(); }
+
+function countryOf(attrs, group, src){
+  if (src.country) return src.country;
+  const id = (attrs['tvg-id'] || '').toLowerCase();
+  const m = id.match(/\.(ca|us|uk|fr)(@|$)/);
+  if (m) return m[1].toUpperCase();
+  const g = (group || '').toLowerCase();
+  if (/canada/.test(g)) return 'CA';
+  if (/usa|united states|america/.test(g)) return 'US';
+  if (/\buk\b|united kingdom|britain/.test(g)) return 'UK';
+  if (/france/.test(g)) return 'FR';
+  return src.custom ? 'XX' : null;
+}
+
+function parse(text, src){
+  const out = []; let cur = null;
+  for (const raw of text.split(/\r?\n/)){
+    const line = raw.trim();
+    if (!line) continue;
+    if (line.startsWith('#EXTINF')){
+      const attrs = {};
+      line.replace(/([\w-]+)="([^"]*)"/g, (_, k, val) => { attrs[k.toLowerCase()] = val; });
+      const lq = line.lastIndexOf('"');
+      cur = {attrs, name: line.slice(line.indexOf(',', lq > 0 ? lq : 0) + 1).trim()};
+    } else if (line.startsWith('#EXTVLCOPT') || line.startsWith('#KODIPROP')){
+      if (cur) cur.restricted = true;
+    } else if (!line.startsWith('#') && cur){
+      if (src.lang){ if (!langs.has(line)) langs.set(line, new Set()); langs.get(line).add(src.lang); }
+      const group = cur.attrs['group-title'] || '';
+      const country = countryOf(cur.attrs, group, src);
+      if (country){
+        const res = (cur.name.match(/\((\d{3,4}p)\)/) || [])[1] || '';
+        const clean = cur.name.replace(/\s*\[[^\]]*\]|\s*\(\d{3,4}p\)/g, '').trim() || 'Unnamed';
+        out.push({
+          name: clean, res, url: line, country, group, iptv: !!src.iptv,
+          logo: cur.attrs['tvg-logo'] || '', restricted: !!cur.restricted,
+          news: /news|info|actualit/i.test(group) || DESK.some(d => d[2].test(clean)),
+          insecure: line.startsWith('http:')
+        });
+      }
+      cur = null;
+    }
+  }
+  return out;
+}
+
+function add(list){
+  for (const ch of list){
+    const o = byUrl.get(ch.url);
+    if (o){ o.news ||= ch.news; o.iptv ||= ch.iptv; if (!o.logo) o.logo = ch.logo; continue; }
+    byUrl.set(ch.url, ch); channels.push(ch);
+  }
+}
+
+// Language: iptv-org tells us via its language lists. Free-TV-only channels are kept (they're curated).
+function langOf(ch){
+  const s = langs.get(ch.url);
+  if (s) return s.has('en') ? 'en' : s.has('fr') ? 'fr' : 'other';
+  return ch.iptv ? 'other' : '?';
+}
+function langOk(ch){
+  const l = langOf(ch);
+  if (l === 'en') return state.en;
+  if (l === 'fr') return state.fr;
+  if (l === '?') return state.en || state.fr || state.other;
+  return state.other;
+}
+
+let renderT; const renderSoon = () => { clearTimeout(renderT); renderT = setTimeout(() => { render(); renderDesk(); }, 150); };
+
+async function loadAll(){
+  const srcs = [...BUILTIN, ...custom.map(u => ({id:u, label:u, url:u, custom:true}))];
+  let done = 0, okN = 0;
+  const msg = () => { $('#loadmsg').textContent = `Playlists ${done}/${srcs.length} · ${channels.length.toLocaleString()} channels`; };
+  msg();
+  await Promise.all(srcs.map(async s => {
+    try {
+      const r = await fetch(s.url, {cache:'no-cache'});
+      if (!r.ok) throw new Error(r.status);
+      add(parse(await r.text(), s)); s.ok = true; okN++;
+    } catch { s.ok = false; }
+    done++; msg(); renderSoon();
+  }));
+  channels.sort((a, b) => a.name.localeCompare(b.name));
+  $('#loadmsg').textContent = okN ? `${channels.length.toLocaleString()} channels` : 'Could not load playlists — check your connection';
+  renderSources(srcs); render(); renderDesk();
+  const last = store.get('last', null);
+  if (last && byUrl.has(last)) mark(byUrl.get(last));
+  if (store.get('autocheck', true)) checkLinks(false, true);
+}
+
+function playable(ch){ return !(httpsPage && ch.insecure); }
+function rank(ch){ // lower is better
+  return (isDead(ch.url) ? 100 : 0) + (ch.restricted ? 20 : 0) + (playable(ch) ? 0 : 50) - (isOk(ch.url) ? 10 : 0) - (parseInt(ch.res) || 0) / 1000;
+}
+const usable = c => !hidden.has(c.url) && langOk(c) && !isDead(c.url) && playable(c);
+function matches(re, ctry){ return channels.filter(c => re.test(c.name) && c.country === ctry && !hidden.has(c.url) && langOk(c)); }
+
+function renderDesk(){
+  for (const ctry of ['CA','US','UK','FR']){
+    $('#desk-'+ctry).innerHTML = '<b>'+ctry+'</b>' + DESK.map((d, i) => {
+      if (d[0] !== ctry) return '';
+      const n = matches(d[2], ctry).filter(usable).length;
+      return `<button class="chip${current && d[2].test(current.name) ? ' on' : ''}" data-d="${i}" ${n ? '' : 'disabled'}>${esc(d[1])}<small>${n || ''}</small></button>`;
+    }).join('');
+  }
+}
+
+document.querySelector('.desk').addEventListener('click', e => {
+  const b = e.target.closest('[data-d]'); if (!b) return;
+  const d = DESK[+b.dataset.d];
+  const list = matches(d[2], d[0]).filter(c => !isDead(c.url)).sort((a, b) => rank(a) - rank(b));
+  queue = list.slice(1);
+  play(list[0]);
+});
+
+function baseFiltered(){ // everything except the link-status filters
+  const q = state.q.toLowerCase();
+  return channels.filter(c =>
+    !hidden.has(c.url) && langOk(c) &&
+    (state.c === 'ALL' || c.country === state.c) &&
+    (!state.news || c.news) &&
+    (!state.fav || favs.has(c.url)) &&
+    (!q || c.name.toLowerCase().includes(q) || c.group.toLowerCase().includes(q)));
+}
+function filtered(){
+  return baseFiltered().filter(c => c === current || (
+    (!state.hideDead || (!isDead(c.url) && playable(c))) &&
+    (!state.okOnly || isOk(c.url))));
+}
+
+function render(){
+  visible = filtered();
+  const shown = visible.slice(0, 500);
+  $('#count').textContent = `${visible.length.toLocaleString()} channels` + (visible.length > 500 ? ' · showing first 500, search to narrow' : '');
+  $('#list').innerHTML = shown.map((c, i) => {
+    const logo = c.logo ? `<img src="${esc(c.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">` : `<span class="ph">${esc(c.country)}</span>`;
+    const l = langOf(c);
+    const tags = [
+      isOk(c.url) && '<span class="tag ok" title="Checked and working">✓</span>',
+      (l === 'en' || l === 'fr') && `<span class="tag">${l.toUpperCase()}</span>`,
+      c.res && `<span class="tag">${esc(c.res)}</span>`,
+      !playable(c) && '<span class="tag" title="http:// stream — blocked when the app runs over https">http</span>',
+      c.restricted && '<span class="tag" title="Needs special headers; may not play in a browser">locked</span>'
+    ].filter(Boolean).join('');
+    return `<button class="row${c === current ? ' cur' : ''}${isDead(c.url) ? ' broken' : ''}" data-i="${i}" role="listitem">${logo}<span class="t"><span class="n">${esc(c.name)}</span><span class="m">${esc(c.country)} · ${esc(c.group.split(';')[0] || 'General')}</span></span>${favs.has(c.url) ? '<span class="star">★</span>' : ''}${tags}</button>`;
+  }).join('') || '<p style="padding:12px;color:var(--mut)">No channels match.</p>';
+}
+
+$('#list').addEventListener('click', e => {
+  const b = e.target.closest('[data-i]'); if (!b) return;
+  queue = []; play(visible[+b.dataset.i]);
+});
+
+/* ---------- Link checker ---------- */
+let checking = null;
+async function probe(ch){
+  if (!playable(ch)) return false;
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), 8000);
+  try {
+    const r = await fetch(ch.url, {signal: ac.signal, cache: 'no-store'});
+    if (!r.ok) return false;
+    const hlsLike = /\.m3u8?(\?|$)/i.test(ch.url) || /mpegurl/i.test(r.headers.get('content-type') || '');
+    if (!hlsLike){ ac.abort(); return true; }        // got a response; don't download the whole stream
+    const txt = await r.text();
+    return txt.includes('#EXTM3U') || txt.includes('#EXTINF');
+  } catch { return false; }
+  finally { clearTimeout(t); }
+}
+
+async function checkLinks(all, auto){
+  if (checking) return;
+  const list = baseFiltered().filter(c => all || !status[c.url] || Date.now() - status[c.url][1] > DAY);
+  if (!list.length){ if (!auto) flash('All links in this list were checked in the last 24 h'); return; }
+  const run = checking = {stop:false};
+  let i = 0, done = 0, good = 0;
+  $('#checkbar').hidden = false;
+  const upd = () => {
+    $('#checkmsg').textContent = `Checking links ${done.toLocaleString()} / ${list.length.toLocaleString()} · ${good} working`;
+    $('#checkfill').style.width = (done / list.length * 100) + '%';
+  };
+  upd();
+  const worker = async () => {
+    while (!run.stop && i < list.length){
+      const ch = list[i++];
+      const ok = await probe(ch);
+      if (run.stop) break;
+      setResult(ch.url, ok); done++; if (ok) good++;
+      upd(); renderSoon();
+    }
+  };
+  await Promise.all(Array.from({length: 10}, worker));
+  checking = null;
+  $('#checkbar').hidden = true;
+  store.set('status', status);
+  render(); renderDesk();
+  flash(run.stop ? `Stopped · ${good} of ${done} working` : `Checked ${done.toLocaleString()} links · ${good} working, ${done - good} dead and hidden`);
+}
+function flash(t){ $('#loadmsg').textContent = t; }
+$('#checkbtn').onclick = () => checkLinks(false, false);
+$('#recheck').onclick = () => checkLinks(true, false);
+$('#checkstop').onclick = () => { if (checking) checking.stop = true; };
+
+/* ---------- Player ---------- */
+function setStatus(t, cls){ const s = $('#status'); s.textContent = t; s.className = cls || ''; }
+
+function stop(){
+  clearTimeout(timer);
+  if (hls) { hls.destroy(); hls = null; }
+  v.removeAttribute('src'); v.load();
+}
+
+function mark(ch){
+  current = ch;
+  $('#nname').textContent = ch.name + (ch.res ? ' · ' + ch.res : '');
+  const l = $('#nlogo'); if (ch.logo) { l.src = ch.logo; l.hidden = false; } else l.hidden = true;
+  $('#bfav').textContent = favs.has(ch.url) ? '★ Favourite' : '☆ Favourite';
+  $('#bfav').classList.toggle('fav-on', favs.has(ch.url));
+  render(); renderDesk();
+}
+
+function play(ch){
+  if (!ch) return;
+  stop(); mark(ch); store.set('last', ch.url);
+  $('#idle').hidden = true;
+  if (!playable(ch)) return fail(ch, 'http:// stream is blocked when the app runs over https');
+  setStatus('Connecting…');
+  started = false; recoveries = 0;
+  timer = setTimeout(() => fail(ch, 'no picture after 15 s'), 15000);
+  const isHls = /\.m3u8(\?|$)/i.test(ch.url) || !/\.(mp4|webm|ts)(\?|$)/i.test(ch.url);
+  if (isHls && window.Hls && Hls.isSupported()){
+    hls = new Hls({
+      maxBufferLength: 60, maxMaxBufferLength: 120,
+      liveSyncDurationCount: 4, liveMaxLatencyDurationCount: 12,
+      backBufferLength: 30, lowLatencyMode: false,
+      capLevelToPlayerSize: true, abrEwmaDefaultEstimate: 2e6,
+      manifestLoadingMaxRetry: 2, levelLoadingMaxRetry: 4, fragLoadingMaxRetry: 6, nudgeMaxRetry: 10
+    });
+    hls.on(Hls.Events.ERROR, (_, d) => {
+      if (!d.fatal) return;
+      if (started && recoveries < 5){
+        recoveries++;
+        setStatus(`Reconnecting… (${recoveries})`, 'bad');
+        if (d.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError(); else hls.startLoad();
+        return;
+      }
+      fail(ch, d.details === 'manifestLoadError' ? 'blocked or offline' : d.details);
+    });
+    hls.on(Hls.Events.MANIFEST_PARSED, () => v.play().catch(() => setStatus('Press play')));
+    hls.loadSource(ch.url); hls.attachMedia(v);
+  } else {
+    v.src = ch.url; v.play().catch(() => {});
+  }
+}
+
+function fail(ch, why){
+  if (ch !== current) return;
+  stop();
+  setResult(ch.url, false);
+  if (queue.length){
+    setStatus(`That ${ch.name} stream is down — trying another…`, 'bad');
+    const next = queue.shift();
+    setTimeout(() => play(next), 300);
+  } else {
+    setStatus(`Can’t play (${why}). It’s been hidden — try another channel.`, 'bad');
+    render(); renderDesk();
+  }
+}
+
+v.addEventListener('playing', () => {
+  clearTimeout(timer);
+  setStatus('● Live', 'ok');
+  if (started) return;
+  started = true;
+  if (current) setResult(current.url, true);
+  queue = []; render();
+});
+v.addEventListener('waiting', () => { if (started) setStatus('Buffering…', 'bad'); });
+v.addEventListener('ended', () => { // short rolling clips: fetch the next one
+  if (!current || !hls) return;
+  setStatus('Reloading stream…');
+  hls.stopLoad(); hls.loadSource(current.url); hls.startLoad(-1);
+  v.play().catch(() => {});
+});
+v.addEventListener('error', () => { if (current && !hls) fail(current, 'format not supported in this browser'); });
+
+function step(d){
+  if (!visible.length) return;
+  let i = visible.indexOf(current);
+  i = (i + d + visible.length) % visible.length;
+  queue = []; play(visible[i]);
+  document.querySelector('.row.cur')?.scrollIntoView({block:'nearest'});
+}
+$('#bnext').onclick = () => step(1);
+$('#bprev').onclick = () => step(-1);
+$('#bfav').onclick = () => {
+  if (!current) return;
+  favs.has(current.url) ? favs.delete(current.url) : favs.add(current.url);
+  store.set('favs', [...favs]); mark(current);
+};
+$('#bhide').onclick = () => {
+  if (!current) return;
+  hidden.add(current.url); store.set('hidden', [...hidden]);
+  setStatus('Hidden — it won’t show in your lists again (undo in settings)');
+  render(); renderDesk();
+};
+$('#bcopy').onclick = async () => {
+  if (!current) return;
+  try { await navigator.clipboard.writeText(current.url); setStatus('Stream link copied', 'ok'); }
+  catch { setStatus(current.url); }
+};
+
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input')) return;
+  if (e.key === 'ArrowDown') { e.preventDefault(); step(1); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); }
+  else if (e.key === 'f' || e.key === 'F') { (document.fullscreenElement ? document.exitFullscreen() : $('.screen').requestFullscreen()).catch(() => {}); }
+  else if (e.key === 'm' || e.key === 'M') { v.muted = !v.muted; }
+});
+
+/* ---------- Filters & settings ---------- */
+const saved = store.get('filters', null);
+if (saved) Object.assign(state, saved, {q:''});
+const bind = (id, key) => { const el = $(id); el.checked = state[key]; el.onchange = () => { state[key] = el.checked; store.set('filters', state); render(); renderDesk(); }; };
+bind('#len','en'); bind('#lfr','fr'); bind('#lot','other');
+bind('#fnews','news'); bind('#ffav','fav'); bind('#fok','okOnly'); bind('#fbroken','hideDead');
+for (const x of $('#ctry').children) x.classList.toggle('on', x.dataset.c === state.c);
+$('#ctry').addEventListener('click', e => {
+  const b = e.target.closest('[data-c]'); if (!b) return;
+  state.c = b.dataset.c; store.set('filters', state);
+  for (const x of $('#ctry').children) x.classList.toggle('on', x === b);
+  render();
+});
+let qt; $('#q').addEventListener('input', e => { clearTimeout(qt); qt = setTimeout(() => { state.q = e.target.value; render(); }, 120); });
+
+const ac = $('#autocheck'); ac.checked = store.get('autocheck', true); ac.onchange = () => store.set('autocheck', ac.checked);
+$('#resetbroken').onclick = () => { for (const k in status) delete status[k]; store.set('status', {}); render(); renderDesk(); flash('Link results cleared'); };
+$('#unhide').onclick = () => { hidden.clear(); store.set('hidden', []); render(); renderDesk(); flash('Hidden channels restored'); };
+
+function renderSources(srcs){
+  $('#srclist').innerHTML = srcs.map(s => `<li><span>${s.ok ? '✓' : '✗'} ${esc(s.label)}</span>${s.custom ? `<button class="x" data-rm="${esc(s.url)}" title="Remove">remove</button>` : ''}</li>`).join('');
+}
+$('#srclist').addEventListener('click', e => {
+  const b = e.target.closest('[data-rm]'); if (!b) return;
+  custom = custom.filter(u => u !== b.dataset.rm); store.set('sources', custom); location.reload();
+});
+$('#addsrc').addEventListener('submit', e => {
+  e.preventDefault();
+  const u = $('#srcurl').value.trim(); if (!u || custom.includes(u)) return;
+  custom.push(u); store.set('sources', custom); location.reload();
+});
+
+/* ---------- Install as an app ---------- */
+let deferred = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; $('#installbtn').hidden = false; });
+$('#installbtn').onclick = async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice.catch(() => {}); deferred = null; $('#installbtn').hidden = true; };
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+if (!window.Hls) setStatus('Player library failed to load — check your connection', 'bad');
+loadAll();
+}
+</script>
+</body>
+</html>
