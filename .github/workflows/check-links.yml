@@ -7,6 +7,7 @@ on:
   push:
     paths:
       - tools/check_links.py
+      - tools/debug_urls.txt
       - .github/workflows/check-links.yml
 
 permissions:
@@ -25,6 +26,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Diagnose specific links
+        if: hashFiles('tools/debug_urls.txt') != ''
+        run: python tools/check_links.py --debug $(cat tools/debug_urls.txt)
       - name: Test every stream
         run: python tools/check_links.py
       - name: Save results

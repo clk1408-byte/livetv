@@ -116,7 +116,11 @@ def check(ch):
     url = ch["url"]
     is_hls = re.search(r"\.m3u8?(\?|$)", url, re.I) is not None
     for _hop in range(3):  # master -> variant -> segment
+        if url.startswith("http://"):
+            return "dead"   # browsers block http pieces inside an https app
         status, headers, body, final = fetch(url, None if is_hls else 4096)
+        if final.startswith("http://"):
+            return "dead"
         if status in (401, 403, 451):
             return "geo"
         if status != 200:
@@ -177,5 +181,31 @@ def main():
                    "counts": counts, "channels": out}, f, ensure_ascii=False, separators=(",", ":"))
 
 
+def debug(urls):
+    """Print every hop the way the checker sees it (used to investigate failures)."""
+    for url in urls:
+        print("=" * 60, "\n", url)
+        is_hls = True
+        for hop in range(3):
+            status, headers, body, final = fetch(url, None if is_hls else 4096)
+            acao = headers.get("Access-Control-Allow-Origin") if headers else None
+            ctype = headers.get("Content-Type") if headers else None
+            print(f"  hop{hop} {status} final={final} acao={acao!r} type={ctype!r} bytes={len(body)}")
+            text = body.decode("utf-8", "replace")
+            print("   ", " | ".join(text.splitlines()[:8])[:400])
+            if not is_hls or status != 200:
+                break
+            nxt = first_uri(text, final)
+            if not nxt:
+                break
+            if not ("#EXT-X-STREAM-INF" in text or re.search(r"\.m3u8?(\?|$)", nxt, re.I)):
+                is_hls = False
+            url = nxt
+
+
+
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 2 and sys.argv[1] == "--debug":
+        debug(sys.argv[2:])
+    else:
+        main()
