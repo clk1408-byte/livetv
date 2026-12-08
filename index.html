@@ -218,7 +218,9 @@ const httpsPage = location.protocol === 'https:';
 // A failure hides a channel for 2 days; after 3 failures in a row it stays hidden.
 const RETRY_AFTER = 2 * 864e5, STRIKES = 3;
 const isDead = u => { const x = status[u]; return !!x && x[0] === 0 && ((x[2] || 1) >= STRIKES || Date.now() - x[1] < RETRY_AFTER); };
-const dueRecheck = u => { const x = status[u]; return !x || (x[0] === 0 && (x[2] || 1) < STRIKES && Date.now() - x[1] >= RETRY_AFTER); };
+const dueRecheck = u => { const x = status[u]; return !x
+  || (x[0] === 0 && (x[2] || 1) < STRIKES && Date.now() - x[1] >= RETRY_AFTER)
+  || (x[0] === 2 && Date.now() - x[1] >= 864e5); };   // region blocks are re-tested daily (VPNs, travel)
 const isOk = u => status[u] && status[u][0] === 1;
 let saveT; const saveStatus = () => { clearTimeout(saveT); saveT = setTimeout(() => store.set('status', status), 500); };
 // 1 = works here, 0 = dead, 2 = blocked in your region (needs a VPN)
