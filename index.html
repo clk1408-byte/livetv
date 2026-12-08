@@ -518,7 +518,10 @@ function play(ch){
         if (d.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError(); else hls.startLoad();
         return;
       }
-      fail(ch, d.details === 'manifestLoadError' ? 'blocked or offline' : d.details, d.response && d.response.code);
+      const code = d.response && d.response.code;
+      const why = code === 0 ? 'the channel doesn’t allow web players (code 0)'
+        : code ? `server said ${code}` : d.details;
+      fail(ch, why, code);
     });
     hls.on(Hls.Events.MANIFEST_PARSED, () => { applyQuality(); v.play().catch(() => setStatus('Press play')); });
     hls.on(Hls.Events.LEVEL_SWITCHED, showMeter);
