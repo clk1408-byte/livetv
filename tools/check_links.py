@@ -174,14 +174,45 @@ def main():
         results = list(pool.map(check, items))
     print(f"checked in {time.time() - t0:.0f}s")
 
+    # Second chance: streams often hiccup for a moment. Re-test failures after a pause.
+    retry = [i for i, r in enumerate(results) if r == "dead"]
+    if retry:
+        time.sleep(45)
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            for i, r in zip(retry, pool.map(check, [items[i] for i in retry])):
+                results[i] = r
+        print(f"re-tested {len(retry)} failures, {sum(results[i] != 'dead' for i in retry)} recovered")
+
+    # A channel is only removed after failing on 3 separate runs in a row.
+    STRIKES_OUT = 3
+    try:
+        strikes = json.load(open("strikes.json"))
+    except Exception:
+        strikes = {}
+    try:
+        prev = {c["u"]: c for c in json.load(open("channels.json"))["channels"]}
+    except Exception:
+        prev = {}
+    new_strikes = {}
+
     out = []
-    counts = {"ok": 0, "geo": 0, "dead": 0}
+    counts = {"ok": 0, "geo": 0, "dead": 0, "on_probation": 0}
     for ch, r in zip(items, results):
         if r == "dead" and ch["geo"]:
             r = "geo"   # labelled geo-blocked by iptv-org; refusing a US server is expected
-        counts[r] += 1
         if r == "dead":
-            continue
+            n = strikes.get(ch["url"], 0) + 1
+            if ch["url"] in prev and n < STRIKES_OUT:
+                new_strikes[ch["url"]] = n          # worked before: keep it for now
+                counts["on_probation"] += 1
+                r = "geo" if prev[ch["url"]].get("geo") else "ok"
+            else:
+                if ch["url"] in prev:
+                    new_strikes[ch["url"]] = n
+                counts["dead"] += 1
+                continue
+        else:
+            counts[r] += 1
         ls = langs.get(ch["url"], set())
         lang = "en" if "en" in ls else "fr" if "fr" in ls else ("other" if ch["iptv"] else "?")
         out.append({
@@ -195,6 +226,8 @@ def main():
             mine[ch["mine"]]["kept"] += 1
     out.sort(key=lambda c: c["n"].lower())
     print(counts)
+    with open("strikes.json", "w", encoding="utf-8") as f:
+        json.dump(new_strikes, f, separators=(",", ":"), sort_keys=True)
     with open("channels.json", "w", encoding="utf-8") as f:
         json.dump({"checked": datetime.now(timezone.utc).isoformat(timespec="minutes"),
                    "counts": counts, "playlists": list(mine.values()), "channels": out}, f, ensure_ascii=False, separators=(",", ":"))

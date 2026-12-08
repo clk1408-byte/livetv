@@ -2,7 +2,7 @@ name: Check stream links
 
 on:
   schedule:
-    - cron: "17 8 * * *"   # every night, ~3:17 am Ottawa time
+    - cron: "17 11 * * *"  # ~6:17 am Ottawa time (GitHub may start it later)
   workflow_dispatch:        # "Run workflow" button in the Actions tab
   push:
     paths:
@@ -36,7 +36,7 @@ jobs:
         run: |
           git config user.name "livetv-bot"
           git config user.email "livetv-bot@users.noreply.github.com"
-          git add channels.json
+          git add channels.json strikes.json
           if git diff --cached --quiet; then
             echo "No changes"
           else

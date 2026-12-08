@@ -215,11 +215,19 @@ let current = null, queue = [], hls = null, timer = null, visible = [];
 let started = false, recoveries = 0;
 const httpsPage = location.protocol === 'https:';
 
-const isDead = u => status[u] && status[u][0] === 0;
+// A failure hides a channel for 2 days; after 3 failures in a row it stays hidden.
+const RETRY_AFTER = 2 * 864e5, STRIKES = 3;
+const isDead = u => { const x = status[u]; return !!x && x[0] === 0 && ((x[2] || 1) >= STRIKES || Date.now() - x[1] < RETRY_AFTER); };
+const dueRecheck = u => { const x = status[u]; return !x || (x[0] === 0 && (x[2] || 1) < STRIKES && Date.now() - x[1] >= RETRY_AFTER); };
 const isOk = u => status[u] && status[u][0] === 1;
 let saveT; const saveStatus = () => { clearTimeout(saveT); saveT = setTimeout(() => store.set('status', status), 500); };
 // 1 = works here, 0 = dead, 2 = blocked in your region (needs a VPN)
-function setResult(u, ok){ status[u] = [ok === 2 ? 2 : ok ? 1 : 0, Date.now()]; saveStatus(); }
+function setResult(u, ok){
+  const v = ok === 2 ? 2 : ok ? 1 : 0;
+  const fails = v === 0 ? ((status[u] && status[u][0] === 0 ? (status[u][2] || 1) : 0) + 1) : 0;
+  status[u] = v === 0 ? [0, Date.now(), fails] : [v, Date.now()];
+  saveStatus();
+}
 const isLocalGeo = u => status[u] && status[u][0] === 2;
 
 function countryOf(attrs, group, src){
@@ -405,7 +413,7 @@ async function probeHere(url){
   return 1;
 }
 async function verifyHere(){
-  const todo = channels.filter(c => !status[c.url] && !hidden.has(c.url) && playable(c))
+  const todo = channels.filter(c => dueRecheck(c.url) && !hidden.has(c.url) && playable(c))
     .sort((a, b) => (b.news - a.news) || (langOk(b) - langOk(a)));
   if (!todo.length) return;
   const first = Object.keys(status).length < 50;
@@ -416,7 +424,7 @@ async function verifyHere(){
     while (i < todo.length){
       const c = todo[i++];
       const r = await probeHere(c.url);
-      if (status[c.url]) { done++; continue; }               // played/failed meanwhile
+      if (!dueRecheck(c.url)) { done++; continue; }          // played/failed meanwhile
       setResult(c.url, r); done++; if (r !== 1) bad++;
       msg(); renderSoon();
     }
