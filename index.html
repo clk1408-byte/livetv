@@ -218,7 +218,7 @@ body.tv{overflow:hidden;font-size:20px;cursor:none}
           <button class="btn">Save</button>
         </form>
       </div>
-      <p id="appver" style="color:var(--mut);font-size:12px;margin-top:12px">App version 2026-12-11.2</p>
+      <p id="appver" style="color:var(--mut);font-size:12px;margin-top:12px">App version 2026-12-11.3</p>
       <div class="toggles" style="margin-top:10px"><label><input type="checkbox" id="saver"> Data saver: max 480p on mobile data (best quality on Wi-Fi)</label></div>
     </details>
   </aside>
@@ -272,6 +272,7 @@ const status = store.get('status', {});        // url -> [1 working | 0 dead, ti
 let custom = store.get('sources', []);
 let state = {c:'ALL', q:'', news:true, fav:false, geo:false, en:true, fr:true, other:false};
 let current = null, queue = [], hls = null, timer = null, visible = [];
+let mineOpen = false, mineTaps = [];   // Added tab lock (see the tab code)
 let started = false, recoveries = 0;
 const httpsPage = location.protocol === 'https:';
 
@@ -408,8 +409,8 @@ async function loadAll(){
   renderSources(srcs); render(); renderDesk();
   const last = store.get('last', null);
   if (TV){   // like a real TV: come back on the last channel, or open the guide the first time
-    if (last && byUrl.has(last) && usable(byUrl.get(last))) play(byUrl.get(last)); else openGuide();
-  } else if (last && byUrl.has(last)) mark(byUrl.get(last));
+    if (last && byUrl.has(last) && usable(byUrl.get(last)) && !byUrl.get(last).custom) play(byUrl.get(last)); else openGuide();
+  } else if (last && byUrl.has(last) && !byUrl.get(last).custom) mark(byUrl.get(last));
   verifyHere();
 }
 
@@ -426,7 +427,7 @@ function baseFiltered(){ // everything except the link-status filters
   const q = state.q.toLowerCase();
   return channels.filter(c =>
     !hidden.has(c.url) && langOk(c) &&
-    (state.c === 'MINE' ? c.custom : (state.c === 'ALL' || c.country === state.c)) &&
+    (state.c === 'MINE' ? (c.custom && mineOpen) : (!c.custom && (state.c === 'ALL' || c.country === state.c))) &&
     (state.c === 'MINE' || !state.news || c.news) &&
     (!state.fav || favs.has(c.url)) &&
     (!q || c.name.toLowerCase().includes(q) || c.group.toLowerCase().includes(q)));
@@ -434,7 +435,7 @@ function baseFiltered(){ // everything except the link-status filters
 // Geo-blocked outside Canada = needs a VPN from here. Canadian ones should play at home.
 const needsVpn = c => (c.geo && c.country !== 'CA') || isLocalGeo(c.url);
 function filtered(){
-  return baseFiltered().filter(c => c === current || (
+  return baseFiltered().filter(c => (c === current && (!c.custom || mineOpen)) || (
     !isDead(c.url) && playable(c) && (state.geo || !needsVpn(c))));
 }
 
@@ -740,13 +741,23 @@ document.addEventListener('keydown', e => {
 /* ---------- Filters & settings ---------- */
 const saved = store.get('filters', null);
 if (saved) Object.assign(state, saved, {q:''});
+if (state.c === 'MINE') state.c = 'ALL';
 const bind = (id, key) => { const el = $(id); el.checked = state[key]; el.onchange = () => { state[key] = el.checked; store.set('filters', state); render(); renderDesk(); }; };
 bind('#len','en'); bind('#lfr','fr'); bind('#lot','other');
 bind('#fnews','news'); bind('#ffav','fav'); bind('#fgeo','geo');
 for (const x of $('#ctry').children) x.classList.toggle('on', x.dataset.c === state.c);
+/* The Added tab stays empty until it's tapped 3 times quickly; it locks again when you leave it or the app. */
+const saveFilters = () => store.set('filters', {...state, c: state.c === 'MINE' ? 'ALL' : state.c});
+function lockMine(){ if (mineOpen){ mineOpen = false; mineTaps = []; render(); } }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') lockMine(); });
 $('#ctry').addEventListener('click', e => {
   const b = e.target.closest('[data-c]'); if (!b) return;
-  state.c = b.dataset.c; store.set('filters', state);
+  if (b.dataset.c === 'MINE'){
+    const now = Date.now();
+    mineTaps = mineTaps.filter(t => now - t < 1500); mineTaps.push(now);
+    if (mineTaps.length >= 3) mineOpen = true;
+  } else { mineOpen = false; mineTaps = []; }
+  state.c = b.dataset.c; saveFilters();
   for (const x of $('#ctry').children) x.classList.toggle('on', x === b);
   render();
 });
@@ -940,7 +951,7 @@ function tvTab(d){
   let i = btns.findIndex(b => b.classList.contains('on'));
   i = (i + d + btns.length) % btns.length;
   const c = btns[i].dataset.c;
-  state.fav = c === 'FAV'; state.c = c === 'FAV' ? 'ALL' : c; store.set('filters', state);
+  state.fav = c === 'FAV'; state.c = c === 'FAV' ? 'ALL' : c; mineOpen = false; saveFilters();
   $('#ffav').checked = state.fav;
   btns.forEach(b => b.classList.toggle('on', b === btns[i]));
   btns[i].scrollIntoView({inline: 'nearest', block: 'nearest'});
