@@ -97,6 +97,43 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
   .side{position:static;max-height:none}
   #list{overflow:visible}
 }
+
+/* ---------- TV mode: the Android TV app (or ?tv=1). Video fills the screen; the remote drives everything. ---------- */
+body.tv{overflow:hidden;font-size:20px;cursor:none}
+.tv header,.tv .hint,.tv .acts,.tv .filters .toggles,.tv #q,.tv details.more{display:none!important}
+.tv main{display:block;padding:0}
+.tv .stage{position:fixed;inset:0;padding:0;margin:0;border:0}
+.tv .screen{position:fixed;inset:0;border:0;border-radius:0;aspect-ratio:auto}
+.tv video{object-fit:contain}
+.tv .idle strong{font-size:34px}
+.tv .idle{font-size:22px}
+.tv .now{position:fixed;left:4vw;right:4vw;bottom:5vh;margin:0;padding:18px 26px;background:#0c0e12e8;border:1px solid var(--line);border-radius:16px;transition:opacity .5s;z-index:10;flex-wrap:nowrap}
+.tv .now.off{opacity:0}
+.tv .now img{width:76px;height:76px}
+.tv .now h2{font-size:32px}
+.tv #status{font-size:19px}
+.tv #meter{font-size:15px}
+.tv .side{position:fixed;left:0;top:0;bottom:0;width:min(600px,44vw);max-height:none;border-radius:0;border:0;border-right:1px solid var(--line);background:#14171df5;transform:translateX(-105%);transition:transform .2s;z-index:20}
+.tv.guide .side{transform:none}
+.tv.guide .now{opacity:0}
+.tv .seg{flex-wrap:nowrap;overflow:hidden}
+.tv .seg button{font-size:18px;padding:8px 12px;flex:none}
+.tv #count{font-size:15px}
+.tv .row{min-height:66px;font-size:21px;gap:14px}
+.tv .row .m{font-size:15px}
+.tv .row img,.tv .row .ph{width:46px;height:46px}
+.tv .row:hover{background:transparent}
+.tv .row.sel{background:var(--ink);color:var(--bg)}
+.tv .row.sel .m,.tv .row.sel .tag{color:#3a3f4a;border-color:#3a3f4a55}
+.tvhelp{display:none}
+.tv .tvhelp{display:block;padding:10px 14px;border-top:1px solid var(--line);color:var(--mut);font-size:15px}
+.tvbox{position:fixed;inset:0;display:grid;place-items:center;background:#000a;z-index:30}
+.tvbox>div{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;min-width:min(560px,80vw)}
+.tvbox h3{margin:0 0 10px;font:700 24px Archivo}
+.tvbox .it{display:block;width:100%;text-align:start;padding:14px 16px;border-radius:10px;font-size:21px}
+.tvbox .it.sel{background:var(--ink);color:var(--bg)}
+.tvbox p{color:var(--mut);font-size:16px;margin:8px 0}
+.tvbox input{width:100%;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px;font-size:20px}
 </style>
 </head>
 <body>
@@ -151,6 +188,7 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
     </div>
     <div id="count"></div>
     <div id="list" role="list"></div>
+    <div class="tvhelp">▲▼ move · ◀ ▶ country · OK play · Back close</div>
     <details class="more" id="settings">
       <summary>Playlists &amp; settings</summary>
       <ul id="srclist"></ul>
@@ -177,6 +215,15 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
   </aside>
 </main>
 
+<div class="tvbox" id="tvmenu" hidden><div><h3 id="tvmenutitle">Channel</h3><div id="tvitems"></div></div></div>
+<div class="tvbox" id="tvsync" hidden><div>
+  <h3>Sync favourites &amp; hidden channels</h3>
+  <p>Paste your GitHub sync token here (the same one as on your phone), then press OK.<br>
+  Easiest: on your laptop run <code>adb shell input text YOUR_TOKEN</code> while this box is open.</p>
+  <input id="tvtoken" type="password" autocomplete="off">
+  <p id="tvsyncmsg"></p>
+</div></div>
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.13/hls.min.js"></script>
 <script>
 {
@@ -201,6 +248,10 @@ const store = {
   get(k, d){ try { const x = localStorage.getItem('ltv.'+k); return x ? JSON.parse(x) : d; } catch { return d; } },
   set(k, x){ try { localStorage.setItem('ltv.'+k, JSON.stringify(x)); } catch {} }
 };
+
+// TV mode: inside the Android TV app (its user agent says LiveTVApp) or with ?tv=1 for testing
+const TV = /[?&]tv=1\b/.test(location.search) || /LiveTVApp/.test(navigator.userAgent);
+let guideOpen = false, tvSel = 0, bannerT, menuOpen = false, syncOpen = false, menuSel = 0, menuList = [];
 
 const DAY = 864e5;
 let channels = [];
@@ -334,7 +385,9 @@ async function loadAll(){
   $('#loadmsg').textContent = channels.length ? `${channels.length.toLocaleString()} channels` : 'Could not load channels — check your connection';
   renderSources(srcs); render(); renderDesk();
   const last = store.get('last', null);
-  if (last && byUrl.has(last)) mark(byUrl.get(last));
+  if (TV){   // like a real TV: come back on the last channel, or open the guide the first time
+    if (last && byUrl.has(last) && usable(byUrl.get(last))) play(byUrl.get(last)); else openGuide();
+  } else if (last && byUrl.has(last)) mark(byUrl.get(last));
   verifyHere();
 }
 
@@ -380,6 +433,7 @@ function render(){
     ].filter(Boolean).join('');
     return `<button class="row${c === current ? ' cur' : ''}${isDead(c.url) ? ' broken' : ''}" data-i="${i}" role="listitem">${logo}<span class="t"><span class="n">${esc(c.name)}</span><span class="m">${esc(c.country)} · ${esc(c.group.split(';')[0] || 'General')}</span></span>${favs.has(c.url) ? '<span class="star">★</span>' : ''}${tags}</button>`;
   }).join('') || '<p style="padding:12px;color:var(--mut)">No channels match.</p>';
+  if (TV && guideOpen) tvShowSel();
 }
 
 $('#list').addEventListener('click', e => {
@@ -438,7 +492,7 @@ async function verifyHere(){
 }
 
 /* ---------- Player ---------- */
-function setStatus(t, cls){ const s = $('#status'); s.textContent = t; s.className = cls || ''; }
+function setStatus(t, cls){ const s = $('#status'); s.textContent = t; s.className = cls || ''; if (TV) banner(cls === 'bad' ? 12000 : 5000); }
 
 /* ---------- Data saver ---------- */
 let sessionBytes = 0;
@@ -494,6 +548,7 @@ function mark(ch){
   $('#bfav').textContent = favs.has(ch.url) ? '★ Favourite' : '☆ Favourite';
   $('#bfav').classList.toggle('fav-on', favs.has(ch.url));
   render(); renderDesk();
+  if (TV) banner();
 }
 
 function play(ch){
@@ -603,7 +658,7 @@ $('#bcopy').onclick = async () => {
 };
 
 document.addEventListener('keydown', e => {
-  if (e.target.matches('input')) return;
+  if (TV || e.target.matches('input')) return;   // TV mode has its own remote handling below
   if (e.key === 'ArrowDown') { e.preventDefault(); step(1); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); }
   else if (e.key === 'f' || e.key === 'F') { (document.fullscreenElement ? document.exitFullscreen() : $('.screen').requestFullscreen()).catch(() => {}); }
@@ -772,14 +827,132 @@ function prefsChanged(){
   if (!token()) return;
   clearTimeout(syncT); syncT = setTimeout(syncNow, 1500);
 }
+function saveToken(t){
+  if (!t) return;
+  store.set('ghtoken', t); store.set('prefsSynced', 0);
+  syncNow();
+}
 $('#syncform').addEventListener('submit', e => {
   e.preventDefault();
-  const t = $('#synctoken').value.trim(); if (!t) return;
-  store.set('ghtoken', t); store.set('prefsSynced', 0); $('#synctoken').value = '';
-  syncNow();
+  saveToken($('#synctoken').value.trim()); $('#synctoken').value = '';
 });
 if (token()) { $('#synctoken').placeholder = 'Token saved · paste a new one to replace it'; syncNow(); }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
+
+/* ---------- TV mode: remote control ----------
+   Watching:  ▲▼ change channel · OK or ◀ channel guide · ▶ channel menu · Back leaves the app
+   Guide:     ▲▼ move · ◀ ▶ switch country / favourites · OK play · Back close            */
+function banner(ms = 5000){
+  const n = $('.now'); n.classList.remove('off');
+  clearTimeout(bannerT); if (ms) bannerT = setTimeout(() => n.classList.add('off'), ms);
+}
+function tvShowSel(){
+  const rows = $('#list').querySelectorAll('.row');
+  if (!rows.length) return;
+  tvSel = Math.max(0, Math.min(tvSel, rows.length - 1));
+  rows.forEach((r, i) => r.classList.toggle('sel', i === tvSel));
+  rows[tvSel].scrollIntoView({block: 'nearest'});
+}
+function openGuide(){
+  guideOpen = true; document.body.classList.add('guide');
+  tvSel = Math.max(0, visible.indexOf(current)); tvShowSel();
+}
+function closeGuide(){ guideOpen = false; document.body.classList.remove('guide'); }
+function tvTab(d){
+  const btns = [...$('#ctry').children].filter(b => !b.hidden);
+  let i = btns.findIndex(b => b.classList.contains('on'));
+  i = (i + d + btns.length) % btns.length;
+  const c = btns[i].dataset.c;
+  state.fav = c === 'FAV'; state.c = c === 'FAV' ? 'ALL' : c; store.set('filters', state);
+  $('#ffav').checked = state.fav;
+  btns.forEach(b => b.classList.toggle('on', b === btns[i]));
+  btns[i].scrollIntoView({inline: 'nearest', block: 'nearest'});
+  tvSel = 0; render();
+  const at = visible.indexOf(current); if (at >= 0) { tvSel = at; tvShowSel(); }
+}
+function drawMenu(){
+  $('#tvitems').innerHTML = menuList.map((m, i) => `<div class="it${i === menuSel ? ' sel' : ''}">${esc(m[0])}</div>`).join('');
+}
+function openMenu(){
+  menuList = [
+    ...(current ? [
+      [favs.has(current.url) ? '★ Remove from favourites' : '☆ Add to favourites', () => $('#bfav').click()],
+      ['Hide this channel for good', () => {
+        const i = visible.indexOf(current); $('#bhide').click();
+        if (visible.length) { queue = []; play(visible[Math.min(Math.max(i, 0), visible.length - 1)]); }
+      }]
+    ] : []),
+    [state.news ? 'Show all channels, not just news' : 'Show news channels only', () => {
+      state.news = !state.news; $('#fnews').checked = state.news; store.set('filters', state); render();
+      flash(state.news ? 'News channels only' : 'All channels');
+    }],
+    [token() ? 'Sync: change token' : 'Set up sync with your phone', openSync],
+    ['Reload the channel list', () => location.reload()]
+  ];
+  menuSel = 0; menuOpen = true;
+  $('#tvmenutitle').textContent = current ? current.name : 'Live TV';
+  drawMenu(); $('#tvmenu').hidden = false;
+}
+function closeMenu(){ menuOpen = false; $('#tvmenu').hidden = true; }
+function openSync(){
+  syncOpen = true; $('#tvsync').hidden = false; $('#tvsyncmsg').textContent = $('#syncmsg').textContent;
+  const i = $('#tvtoken'); i.value = ''; i.focus();
+}
+function closeSync(){ syncOpen = false; $('#tvsync').hidden = true; $('#tvtoken').blur(); }
+$('#tvtoken').addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  const t = $('#tvtoken').value.trim(); if (!t) return;
+  saveToken(t); $('#tvsyncmsg').textContent = 'Saved. Syncing…';
+  setTimeout(closeSync, 1500);
+});
+// The Android app calls these: Back button, and leaving / coming back to the app
+window.tvBack = () => {
+  if (syncOpen) { closeSync(); return true; }
+  if (menuOpen) { closeMenu(); return true; }
+  if (guideOpen) { closeGuide(); return true; }
+  return false;
+};
+window.tvPause = () => { stop(); };
+window.tvResume = () => { if (current) { queue = []; play(current); } };
+
+if (TV){
+  document.body.classList.add('tv');
+  v.controls = false;
+  $('#nlogo').onerror = () => { $('#nlogo').hidden = true; };
+  $('#idle').innerHTML = '<div><strong>Live TV</strong>Press OK to pick a channel</div>';
+  $('#ctry').insertAdjacentHTML('beforeend', '<button data-c="FAV">★ Favourites</button>');
+  for (const x of $('#ctry').children) x.classList.toggle('on', state.fav ? x.dataset.c === 'FAV' : x.dataset.c === state.c);
+  document.addEventListener('keydown', e => {
+    const k = e.key;
+    if (k === 'Escape' || k === 'GoBack' || k === 'BrowserBack') { e.preventDefault(); if (!tvBack()) closeGuide(); return; }
+    if (syncOpen) return;                                   // the token box takes the keys
+    if (menuOpen){
+      if (k === 'ArrowUp' || k === 'ArrowDown') { menuSel = (menuSel + (k === 'ArrowDown' ? 1 : -1) + menuList.length) % menuList.length; drawMenu(); }
+      else if (k === 'Enter') { const m = menuList[menuSel]; closeMenu(); m[1](); }
+      else if (k === 'ArrowLeft' || k === 'ArrowRight') closeMenu();
+      e.preventDefault(); return;
+    }
+    if (guideOpen){
+      if (k === 'ArrowUp') { tvSel--; tvShowSel(); }
+      else if (k === 'ArrowDown') { tvSel++; tvShowSel(); }
+      else if (k === 'PageUp' || k === 'ChannelUp') { tvSel -= 8; tvShowSel(); }
+      else if (k === 'PageDown' || k === 'ChannelDown') { tvSel += 8; tvShowSel(); }
+      else if (k === 'ArrowLeft') tvTab(-1);
+      else if (k === 'ArrowRight') tvTab(1);
+      else if (k === 'Enter') { const ch = visible[tvSel]; if (ch) { queue = []; play(ch); closeGuide(); } }
+      else return;
+      e.preventDefault(); return;
+    }
+    if (k === 'ArrowUp' || k === 'ChannelDown') step(-1);
+    else if (k === 'ArrowDown' || k === 'ChannelUp') step(1);
+    else if (k === 'Enter' || k === 'ArrowLeft') openGuide();
+    else if (k === 'ArrowRight' || k === 'ContextMenu') openMenu();
+    else if (k === 'MediaPlayPause' || k === ' ') { current && (v.paused ? v.play().catch(() => {}) : v.pause()); banner(); }
+    else { banner(); return; }
+    e.preventDefault();
+  }, true);
+}
 
 loadAll();
 }
