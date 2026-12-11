@@ -218,7 +218,7 @@ body.tv{overflow:hidden;font-size:20px;cursor:none}
           <button class="btn">Save</button>
         </form>
       </div>
-      <p id="appver" style="color:var(--mut);font-size:12px;margin-top:12px">App version 2026-12-11.3</p>
+      <p id="appver" style="color:var(--mut);font-size:12px;margin-top:12px">App version 2026-12-11.4</p>
       <div class="toggles" style="margin-top:10px"><label><input type="checkbox" id="saver"> Data saver: max 480p on mobile data (best quality on Wi-Fi)</label></div>
     </details>
   </aside>
@@ -951,7 +951,7 @@ function tvTab(d){
   let i = btns.findIndex(b => b.classList.contains('on'));
   i = (i + d + btns.length) % btns.length;
   const c = btns[i].dataset.c;
-  state.fav = c === 'FAV'; state.c = c === 'FAV' ? 'ALL' : c; mineOpen = false; saveFilters();
+  state.fav = c === 'FAV'; state.c = c === 'FAV' ? 'ALL' : c; mineOpen = false; mineTaps = []; saveFilters();
   $('#ffav').checked = state.fav;
   btns.forEach(b => b.classList.toggle('on', b === btns[i]));
   btns[i].scrollIntoView({inline: 'nearest', block: 'nearest'});
@@ -1028,6 +1028,12 @@ if (TV){
       else if (k === 'PageDown' || k === 'ChannelDown') { tvSel += 8; tvShowSel(); }
       else if (k === 'ArrowLeft') tvTab(-1);
       else if (k === 'ArrowRight') tvTab(1);
+      else if (k === 'Enter' && state.c === 'MINE' && !mineOpen){
+        // Added tab is locked: OK pressed 3 times quickly reveals it, like 3 taps on the phone
+        const now = Date.now();
+        mineTaps = mineTaps.filter(t => now - t < 1500); mineTaps.push(now);
+        if (mineTaps.length >= 3) { mineOpen = true; render(); tvSel = 0; tvShowSel(); }
+      }
       else if (k === 'Enter') { const ch = visible[tvSel]; if (ch) { queue = []; play(ch); closeGuide(); } }
       else return;
       e.preventDefault(); return;
