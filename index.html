@@ -365,14 +365,18 @@ async function loadAll(){
       news: !!c.news || DESK.some(d => d[2].test(c.n)), custom: !!c.mine, src: c.mine
     })));
     shared = data.playlists || [];
+    listChecked = Date.parse(data.checked) || 0;
     const when = new Date(data.checked);
     $('#checkedinfo').textContent = `Links last tested ${when.toLocaleString()} · ${(data.counts.ok + data.counts.geo).toLocaleString()} kept, ${data.counts.dead.toLocaleString()} dead removed.`;
   } catch {
     $('#checkedinfo').textContent = 'The checked channel list isn’t available yet. Run the “Check stream links” action on GitHub.';
   }
   // 2. Playlists added in the app that GitHub hasn't tested yet, plus old device-only ones
-  pending = pending.filter(u => !shared.some(p => p.u === u)); store.set('pending', pending);
-  const srcs = [...pending.map(u => ({url:u, label:u, custom:true, pending:true})),
+  // Keep a just-added playlist only until GitHub has tested it. If a newer check no longer
+  // lists it, it was removed (here or on GitHub), so stop loading it on this device.
+  pending = pending.filter(p => !shared.some(x => x.u === p.u) && listChecked < p.t + 10 * 60e3);
+  store.set('pending', pending);
+  const srcs = [...pending.map(p => ({url:p.u, label:p.u, custom:true, pending:true})),
                 ...custom.map(u => ({id:u, label:u, url:u, custom:true}))];
   await Promise.all(srcs.map(async s => {
     try {
@@ -683,7 +687,8 @@ let qt; $('#q').addEventListener('input', e => { clearTimeout(qt); qt = setTimeo
 $('#resetbroken').onclick = () => { for (const k in status) delete status[k]; store.set('status', {}); render(); renderDesk(); flash('Streams that failed here will show again'); };
 $('#unhide').onclick = () => { hidden.clear(); store.set('hidden', []); prefsChanged(); render(); renderDesk(); flash('Hidden channels restored'); };
 
-let shared = [], pending = store.get('pending', []), lastSrcs = [];
+let shared = [], lastSrcs = [], listChecked = 0;
+let pending = store.get('pending', []).map(x => typeof x === 'string' ? {u: x, t: 0} : x);   // [{u, t: added at}]
 function renderSources(srcs){
   lastSrcs = srcs;
   $('#minetab').hidden = !(srcs.length || shared.length);
@@ -718,13 +723,13 @@ const tokenHelp = code => (code === '401' ? 'GitHub refused the sync token.' : '
   ' Give it access to both livetv and livetv-data (Contents: read and write).';
 async function addShared(u){
   if (!token()) return addMsg('Set up sync below first. The same token lets the app save playlists for all your devices.', true);
-  if (shared.some(p => p.u === u) || pending.includes(u)) return addMsg('That playlist is already added.', true);
+  if (shared.some(p => p.u === u) || pending.some(p => p.u === u)) return addMsg('That playlist is already added.', true);
   addMsg('Saving…');
   try {
     const f = await listsFile();
     const lines = f.text.split('\n').map(l => l.trim());
     if (!lines.includes(u)) await saveLists(f.text.replace(/\n*$/, '\n') + u + '\n', f.sha, 'Add playlist from the app');
-    pending.push(u); store.set('pending', pending);
+    pending.push({u, t: Date.now()}); store.set('pending', pending);
     // show it right away; GitHub's test then confirms which channels work
     const src = {url:u, label:u, custom:true, pending:true};
     try { const r = await fetch(u, {cache:'no-cache'}); if (!r.ok) throw 0; const got = parse(await r.text(), src); add(got); src.ok = true; src.n = got.length; } catch { src.ok = false; }
@@ -735,16 +740,20 @@ async function addShared(u){
   } catch (e) { addMsg(tokenHelp(e.message), true); }
 }
 async function removeShared(u){
+  const forget = () => {
+    pending = pending.filter(p => p.u !== u); store.set('pending', pending);
+    shared = shared.filter(p => p.u !== u);
+    channels = channels.filter(c => { if (c.src === u){ byUrl.delete(c.url); return false; } return true; });
+    renderSources(lastSrcs.filter(s => s.url !== u)); render();
+  };
+  if (!shared.some(p => p.u === u)) { forget(); return addMsg('Removed from this device.'); }   // never reached GitHub
   if (!token()) return addMsg('Set up sync below first.', true);
   addMsg('Removing…');
   try {
     const f = await listsFile();
     const text = f.text.split('\n').filter(l => l.trim() !== u).join('\n');
     if (text !== f.text) await saveLists(text, f.sha, 'Remove playlist from the app');
-    pending = pending.filter(x => x !== u); store.set('pending', pending);
-    shared = shared.filter(p => p.u !== u);
-    channels = channels.filter(c => { if (c.src === u){ byUrl.delete(c.url); return false; } return true; });
-    renderSources(lastSrcs.filter(s => s.url !== u)); render();
+    forget();
     addMsg('Removed from all your devices.');
   } catch (e) { addMsg(tokenHelp(e.message), true); }
 }
