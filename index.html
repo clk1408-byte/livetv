@@ -163,6 +163,7 @@ body.tv{overflow:hidden;font-size:20px;cursor:none}
         <button class="btn" id="bnext" title="Next channel (↓)">Next</button>
         <button class="btn" id="bfav">☆ Favourite</button>
         <button class="btn" id="bhide" title="Never show this channel again">Hide</button>
+        <button class="btn" id="bcc" title="Closed captions (when the channel has them)">CC off</button>
         <button class="btn" id="bcopy">Copy link</button>
       </div>
     </div>
@@ -210,7 +211,7 @@ body.tv{overflow:hidden;font-size:20px;cursor:none}
           <button class="btn">Save</button>
         </form>
       </div>
-      <p id="appver" style="color:var(--mut);font-size:12px;margin-top:12px">App version 2026-12-10.2</p>
+      <p id="appver" style="color:var(--mut);font-size:12px;margin-top:12px">App version 2026-12-10.3</p>
       <div class="toggles" style="margin-top:10px"><label><input type="checkbox" id="saver"> Data saver: max 480p on mobile data (best quality on Wi-Fi)</label></div>
     </details>
   </aside>
@@ -580,7 +581,8 @@ function play(ch){
       liveSyncDurationCount: 4, liveMaxLatencyDurationCount: 12,
       backBufferLength: 30, lowLatencyMode: false,
       capLevelToPlayerSize: false, abrEwmaDefaultEstimate: 5e6,
-      manifestLoadingMaxRetry: 2, levelLoadingMaxRetry: 4, fragLoadingMaxRetry: 6, nudgeMaxRetry: 10
+      manifestLoadingMaxRetry: 2, levelLoadingMaxRetry: 4, fragLoadingMaxRetry: 6, nudgeMaxRetry: 10,
+      enableCEA708Captions: ccOn, enableWebVTT: ccOn, subtitleDisplay: ccOn
     });
     hls.on(Hls.Events.ERROR, (_, d) => {
       if (!d.fatal) return;
@@ -665,6 +667,20 @@ $('#bhide').onclick = () => {
   setStatus('Hidden — it won’t show in your lists again (undo in settings)');
   render(); renderDesk();
 };
+/* Closed captions: off unless you turn them on */
+let ccOn = store.get('cc', false);
+function applyCC(){
+  for (const t of v.textTracks) t.mode = ccOn ? 'showing' : 'disabled';
+  if (hls) { try { hls.subtitleDisplay = ccOn; if (!ccOn) hls.subtitleTrack = -1; } catch {} }
+  $('#bcc').textContent = ccOn ? 'CC on' : 'CC off';
+}
+v.textTracks.addEventListener('addtrack', applyCC);   // tracks appear after the stream starts
+$('#bcc').onclick = () => {
+  ccOn = !ccOn; store.set('cc', ccOn);
+  if (ccOn && current && hls && !hls.config.enableCEA708Captions) play(current); else applyCC();   // reload so captions get decoded
+};
+applyCC();
+
 $('#bcopy').onclick = async () => {
   if (!current) return;
   try { await navigator.clipboard.writeText(current.url); setStatus('Stream link copied', 'ok'); }
