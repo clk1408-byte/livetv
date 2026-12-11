@@ -66,7 +66,21 @@ def country_of(attrs, group, src):
     return "XX" if src.get("custom") else None
 
 
+def stream_name(url):
+    from urllib.parse import unquote
+    f = unquote(url.split("?")[0].rstrip("/").split("/")[-1])
+    f = re.sub(r"\.m3u8?$", "", f, flags=re.I)
+    return re.sub(r"[-_]+", " ", f).strip().title() or "Stream"
+
+
 def parse(text, src, channels, langs):
+    # A link straight to one stream (not a list of channels) is one channel
+    if re.search(r"#EXT-X-(TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE)", text):
+        if src.get("custom") and src["url"] not in channels:
+            channels[src["url"]] = {"name": stream_name(src["url"]), "url": src["url"], "country": "XX",
+                                    "group": "", "logo": "", "res": "", "iptv": False, "geo": False,
+                                    "mine": src["url"]}
+        return
     cur = None
     for raw in text.splitlines():
         line = raw.strip()

@@ -296,7 +296,16 @@ function countryOf(attrs, group, src){
   return src.custom ? 'XX' : null;
 }
 
+// A link to a single stream (not a list of channels) becomes one channel named after the file.
+function streamName(url){
+  const f = decodeURIComponent((url.split('?')[0].split('/').pop() || 'Stream').replace(/\.m3u8?$/i, ''));
+  return f.replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()).trim() || 'Stream';
+}
 function parse(text, src){
+  if (/#EXT-X-(TARGETDURATION|STREAM-INF|MEDIA-SEQUENCE)/.test(text)){
+    return [{name: streamName(src.url), res: '', url: src.url, country: 'XX', group: '', iptv: false, logo: '',
+             restricted: false, geo: false, news: false, insecure: src.url.startsWith('http:'), custom: !!src.custom, src: src.url}];
+  }
   const out = []; let cur = null;
   for (const raw of text.split(/\r?\n/)){
     const line = raw.trim();
