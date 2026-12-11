@@ -88,6 +88,12 @@ details.more summary{cursor:pointer;color:var(--mut);min-height:28px}
 .setrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .sync{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 
+/* Phone turned sideways with a channel on: the video takes the whole screen */
+@media (orientation:landscape) and (max-height:560px){
+  body.watching{overflow:hidden}
+  body.watching .screen{position:fixed;inset:0;z-index:50;border:0;border-radius:0;aspect-ratio:auto;width:100vw;height:100vh;height:100dvh}
+  body.watching .now,body.watching .hint,body.watching header{visibility:hidden}
+}
 @media(max-width:860px){
   main{grid-template-columns:minmax(0,1fr);padding-top:0}
   .stage{top:0;z-index:5;background:var(--bg);padding-top:8px;margin:0 calc(-1 * max(2vw,14px));padding-inline:max(2vw,14px);padding-bottom:6px;border-bottom:1px solid var(--line)}
@@ -211,7 +217,7 @@ body.tv{overflow:hidden;font-size:20px;cursor:none}
           <button class="btn">Save</button>
         </form>
       </div>
-      <p id="appver" style="color:var(--mut);font-size:12px;margin-top:12px">App version 2026-12-10.3</p>
+      <p id="appver" style="color:var(--mut);font-size:12px;margin-top:12px">App version 2026-12-11.1</p>
       <div class="toggles" style="margin-top:10px"><label><input type="checkbox" id="saver"> Data saver: max 480p on mobile data (best quality on Wi-Fi)</label></div>
     </details>
   </aside>
@@ -558,6 +564,7 @@ function stop(){
 
 function mark(ch){
   current = ch;
+  document.body.classList.add('watching');
   $('#nname').textContent = ch.name + (ch.res ? ' · ' + ch.res : '');
   const l = $('#nlogo'); if (ch.logo) { l.src = ch.logo; l.hidden = false; } else l.hidden = true;
   $('#bfav').textContent = favs.has(ch.url) ? '★ Favourite' : '☆ Favourite';
@@ -667,6 +674,25 @@ $('#bhide').onclick = () => {
   setStatus('Hidden — it won’t show in your lists again (undo in settings)');
   render(); renderDesk();
 };
+/* Rotate to landscape on a phone = fullscreen (Chrome may require a recent tap for true fullscreen) */
+const isPhone = matchMedia('(pointer:coarse)').matches;
+let autoFull = false;
+function onRotate(){
+  if (!isPhone || !current) return;
+  const land = matchMedia('(orientation:landscape)').matches;
+  if (land && !document.fullscreenElement){
+    $('.screen').requestFullscreen({navigationUI:'hide'}).then(() => { autoFull = true; }).catch(() => {});
+  } else if (!land && document.fullscreenElement && autoFull){
+    document.exitFullscreen().catch(() => {}); autoFull = false;
+  }
+}
+matchMedia('(orientation:landscape)').addEventListener('change', onRotate);
+// in landscape, one tap on the picture goes truly fullscreen (hides the clock/battery bar)
+$('.screen').addEventListener('click', () => {
+  if (isPhone && current && matchMedia('(orientation:landscape)').matches && !document.fullscreenElement)
+    $('.screen').requestFullscreen({navigationUI:'hide'}).then(() => { autoFull = true; }).catch(() => {});
+});
+
 /* Closed captions: off unless you turn them on */
 let ccOn = store.get('cc', false);
 function applyCC(){
