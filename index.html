@@ -169,6 +169,7 @@ body.tv{overflow:hidden;font-size:20px;cursor:none}
         <button class="btn" id="bnext" title="Next channel (↓)">Next</button>
         <button class="btn" id="bfav">☆ Favourite</button>
         <button class="btn" id="bhide" title="Never show this channel again">Hide</button>
+        <button class="btn" id="bfull">Full screen</button>
         <button class="btn" id="bcc" title="Closed captions (when the channel has them)">CC off</button>
         <button class="btn" id="bcopy">Copy link</button>
       </div>
@@ -217,7 +218,7 @@ body.tv{overflow:hidden;font-size:20px;cursor:none}
           <button class="btn">Save</button>
         </form>
       </div>
-      <p id="appver" style="color:var(--mut);font-size:12px;margin-top:12px">App version 2026-12-11.1</p>
+      <p id="appver" style="color:var(--mut);font-size:12px;margin-top:12px">App version 2026-12-11.2</p>
       <div class="toggles" style="margin-top:10px"><label><input type="checkbox" id="saver"> Data saver: max 480p on mobile data (best quality on Wi-Fi)</label></div>
     </details>
   </aside>
@@ -691,6 +692,21 @@ matchMedia('(orientation:landscape)').addEventListener('change', onRotate);
 $('.screen').addEventListener('click', () => {
   if (isPhone && current && matchMedia('(orientation:landscape)').matches && !document.fullscreenElement)
     $('.screen').requestFullscreen({navigationUI:'hide'}).then(() => { autoFull = true; }).catch(() => {});
+});
+
+// Full screen button: fills the screen and, on a phone, turns the picture sideways
+// (works even with the phone's auto-rotate off). Leaving full screen restores the phone's own rotation.
+$('#bfull').onclick = async () => {
+  try {
+    if (document.fullscreenElement) { await document.exitFullscreen(); return; }
+    await $('.screen').requestFullscreen({navigationUI:'hide'});
+    autoFull = false;
+    if (isPhone && screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape').catch(() => {});
+  } catch {}
+};
+document.addEventListener('fullscreenchange', () => {
+  $('#bfull').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+  if (!document.fullscreenElement && screen.orientation && screen.orientation.unlock) { try { screen.orientation.unlock(); } catch {} }
 });
 
 /* Closed captions: off unless you turn them on */
