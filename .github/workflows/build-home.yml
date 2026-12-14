@@ -1,0 +1,37 @@
+name: Build TV home screen
+
+on:
+  workflow_dispatch:        # "Run workflow" button in the Actions tab
+  push:
+    paths:
+      - home/**
+      - .github/workflows/build-home.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-home
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build tv/Home.apk
+        env:
+          LIVETV_KEYSTORE_B64: ${{ secrets.LIVETV_KEYSTORE_B64 }}
+          LIVETV_KEYSTORE_PASS: ${{ secrets.LIVETV_KEYSTORE_PASS }}
+        run: bash home/build.sh 2>&1 | tee home-build-log.txt; exit ${PIPESTATUS[0]}
+      - name: Save the app (or the error log) to the repo
+        if: always()
+        run: |
+          mkdir -p tv
+          mv home-build-log.txt tv/home-build-log.txt
+          git config user.name "livetv-bot"
+          git config user.email "livetv-bot@users.noreply.github.com"
+          git add tv
+          git commit -m "Build TV home screen (run ${{ github.run_number }}, ${{ job.status }})" || exit 0
+          for i in 1 2 3; do git pull --rebase -q && git push && break; sleep 5; done
