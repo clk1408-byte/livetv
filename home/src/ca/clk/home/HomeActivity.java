@@ -80,12 +80,14 @@ public class HomeActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setBackgroundColor(BG);
-        page.setPadding(dp(48), dp(28), dp(48), dp(24));
+        page.setPadding(dp(30), dp(28), dp(30), dp(24));
+        page.setClipChildren(false);
 
         // top bar: clock and date on the right
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.VERTICAL);
         top.setGravity(Gravity.END);
+        top.setPadding(0, 0, dp(18), 0);
         clock = text(34, Color.WHITE, true);
         date = text(14, MUTED, false);
         top.addView(clock);
@@ -95,7 +97,9 @@ public class HomeActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setClipToPadding(false);
-        scroll.setPadding(0, dp(8), 0, dp(24));
+        // room around the tiles so a selected (enlarged) tile and its white border are never cut off
+        scroll.setPadding(dp(18), dp(12), dp(18), dp(24));
+        scroll.setClipChildren(false);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setClipChildren(false);
