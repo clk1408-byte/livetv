@@ -170,6 +170,7 @@ body.tv{overflow:hidden;font-size:20px;cursor:none}
         <button class="btn" id="bfav">☆ Favourite</button>
         <button class="btn" id="bhide" title="Never show this channel again">Hide</button>
         <button class="btn" id="bfull">Full screen</button>
+        <button class="btn" id="bcast" hidden title="Play this channel on a Chromecast or a TV with Chromecast built in">Cast</button>
         <button class="btn" id="bcc" title="Closed captions (when the channel has them)">CC off</button>
         <button class="btn" id="bcopy">Copy link</button>
       </div>
@@ -577,6 +578,7 @@ function mark(ch){
 
 function play(ch){
   if (!ch) return;
+  if (castSession) { stop(); mark(ch); store.set('last', ch.url); $('#idle').hidden = true; castLoad(ch); return; }
   stop(); mark(ch); store.set('last', ch.url);
   $('#idle').hidden = true;
   if (!playable(ch)) return fail(ch, 'http:// stream is blocked when the app runs over https');
@@ -926,6 +928,96 @@ $('#syncform').addEventListener('submit', e => {
 });
 if (token()) { $('#synctoken').placeholder = 'Token saved · paste a new one to replace it'; syncNow(); }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });
+
+/* ---------- Chromecast ----------
+   Phone only: Chrome on Android (not shown on computers, iPhones or the TV app). Google's Cast code loads only when you tap Cast.
+   While casting, this page is the remote: changing channel here changes it on the TV,
+   and nothing plays on this device (saves data). Uses the Chromecast's built-in player. */
+let castSession = null, castCtx = null, castLoading = null;
+const castBtn = $('#bcast');
+const canCast = !TV && !!window.chrome && /Android/i.test(navigator.userAgent) && window.isSecureContext;   // phone only (Chrome on Android)
+if (canCast) castBtn.hidden = false;
+
+function loadCastSdk(){
+  if (castLoading) return castLoading;
+  castLoading = new Promise((resolve, reject) => {
+    window.__onGCastApiAvailable = ok => ok ? resolve() : reject(new Error('Casting isn’t available in this browser'));
+    const sc = document.createElement('script');
+    sc.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
+    sc.onerror = () => reject(new Error('Couldn’t load Google’s Cast code (offline?)'));
+    document.head.appendChild(sc);
+  }).then(() => {
+    castCtx = cast.framework.CastContext.getInstance();
+    castCtx.setOptions({
+      receiverApplicationId: chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID,
+      autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED
+    });
+    castCtx.addEventListener(cast.framework.CastContextEventType.SESSION_STATE_CHANGED, e => {
+      const S = cast.framework.SessionState;
+      if (e.sessionState === S.SESSION_STARTED || e.sessionState === S.SESSION_RESUMED) castStarted();
+      else if (e.sessionState === S.SESSION_ENDED) castEnded();
+    });
+  });
+  castLoading.catch(() => { castLoading = null; });
+  return castLoading;
+}
+
+function castDeviceName(){
+  try { return castSession.getCastDevice().friendlyName || 'the TV'; } catch (e) { return 'the TV'; }
+}
+
+function castStarted(){
+  castSession = castCtx.getCurrentSession();
+  castBtn.textContent = 'Stop casting';
+  castBtn.classList.add('fav-on');
+  stop();
+  if (current) castLoad(current); else setStatus(`Connected to ${castDeviceName()} — pick a channel`, 'ok');
+}
+
+function castEnded(){
+  const was = castSession; castSession = null;
+  castBtn.textContent = 'Cast';
+  castBtn.classList.remove('fav-on');
+  if (was && current) { setStatus('Casting stopped — playing here'); play(current); }
+}
+
+function castLoad(ch){
+  if (!castSession || !ch) return;
+  const isHls = /\.m3u8(\?|$)/i.test(ch.url) || !/\.(mp4|webm|ts)(\?|$)/i.test(ch.url);
+  const info = new chrome.cast.media.MediaInfo(ch.url, isHls ? 'application/x-mpegURL' : 'video/mp4');
+  info.streamType = chrome.cast.media.StreamType.LIVE;
+  if (isHls) {
+    info.hlsSegmentFormat = chrome.cast.media.HlsSegmentFormat.TS;
+    info.hlsVideoSegmentFormat = chrome.cast.media.HlsVideoSegmentFormat.MPEG2_TS;
+  }
+  const meta = new chrome.cast.media.GenericMediaMetadata();
+  meta.title = ch.name;
+  if (ch.logo) meta.images = [new chrome.cast.Image(ch.logo)];
+  info.metadata = meta;
+  const req = new chrome.cast.media.LoadRequest(info);
+  req.autoplay = true;
+  const where = castDeviceName();
+  setStatus(`Sending to ${where}…`);
+  const vpnNote = needsVpn(ch) ? ' (this channel is geo-blocked, and the TV isn’t on your VPN)' : '';
+  castSession.loadMedia(req).then(
+    () => { if (ch === current) setStatus(`▶ Casting to ${where}${vpnNote}`, 'ok'); },
+    err => { if (ch === current) setStatus(`${ch.name} won’t play on ${where}${vpnNote || ' — this stream doesn’t allow it'}. Try another channel, or stop casting to watch here.`, 'bad'); }
+  );
+}
+
+castBtn.onclick = async () => {
+  try {
+    if (castSession) { castCtx.endCurrentSession(true); return; }
+    castBtn.textContent = 'Cast…';
+    await loadCastSdk();
+    castBtn.textContent = 'Cast';
+    await castCtx.requestSession();          // opens Chrome's list of nearby TVs
+  } catch (e) {
+    castBtn.textContent = 'Cast';
+    // closing the device list without choosing is not an error worth showing
+    if (e && e !== 'cancel' && e.code !== 'cancel') setStatus(typeof e === 'string' ? `Casting: ${e}` : (e.message || 'Couldn’t start casting — tap Cast again'), 'bad');
+  }
+};
 
 /* ---------- TV mode: remote control ----------
    Watching:  ▲▼ change channel · OK or ◀ channel guide · ▶ channel menu · Back leaves the app
